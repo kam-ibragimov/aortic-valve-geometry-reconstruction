@@ -1,3 +1,7 @@
+# Morphometry from the 6 landmarks (R, L, N, RLC, RNC, LNC): 30 valve parameters.
+# Used by: GNN (standalone_scripts/gnn_morphometry) and Monte Carlo (standalone_scripts/morphometry_montecarlo).
+# Metrics from landmarks and GH/CI/BR curves (a different set):
+# morphometry/landmark_curve_morphometry.py.
 import numpy as np
 from scipy.optimize import minimize
 from scipy.spatial import distance
@@ -90,7 +94,7 @@ class landmarking_computeMeasurements_simplified:
                     'IC_N': np.linalg.norm(np.asarray(self.landmarks["RNC"]) - np.asarray(self.landmarks["LNC"])),
                     'IC_distance': dist}
 
-    #R, L, N flat angles. Considering that in Tomaz's document they totals 360 degrees, they must be measured in RLC, RNC and LNC plane
+    # R, L, N flat angles: the three angles sum to 360 degrees, so they are measured in the RLC, RNC, LNC plane
     class measure_FlatAngles:
 
         def __init__(self, landmarks):
@@ -145,7 +149,7 @@ class landmarking_computeMeasurements_simplified:
 
             return angles
 
-    # Simplified, maybe need to be locked. BR_perimeter, BR_diameter, BR_max, BR_min
+    # Simplified: BR_perimeter, BR_diameter, BR_max, BR_min
     class measure_BasalRing:
 
         def __init__(self, landmarks, ellipse_RLN):
@@ -168,7 +172,7 @@ class landmarking_computeMeasurements_simplified:
             return {'BR_perimeter':circumference, 'BR_max':max_diameter, 'BR_min':min_diameter, 'BR_diameter':avg_diameter}
 
     # Rl, RN, LN and mean commisural heights
-    class measure_meanCommisuralHeight:
+    class measure_meanCommissuralHeight:
 
         def __init__(self, landmarks, ellipse_RLN):
             self.landmarks = landmarks
@@ -242,10 +246,10 @@ class landmarking_computeMeasurements_simplified:
             dist3 = self.__distance_3D_ellipse(self.ellipse_RLN.center_3D, self.ellipse_RLN.normal, self.ellipse_RLN.radius_a,
                                                self.ellipse_RLN.radius_b,  self.ellipse_RLN.theta,  np.asarray(self.landmarks["LNC"]))
             return {'RL_comm_height': dist1, 'RN_comm_height': dist2, 'LN_comm_height': dist3,
-                    'mean_comm_heigh':(dist1 + dist2 + dist3) / 3}
+                    'mean_comm_height':(dist1 + dist2 + dist3) / 3}
 
-    # Simplified, maybe need to be locked. ST_perimeter, ST_diameter, ST_max, ST_min
-    class measure_Sinutubular:
+    # Simplified: ST_perimeter, ST_diameter, ST_max, ST_min
+    class measure_Sinotubular:
 
         def __init__(self, landmarks, ellipse_Sinu):
             self.landmarks = landmarks
@@ -357,8 +361,7 @@ class landmarking_computeMeasurements_simplified:
 
             return {'commissural_diameter': max(dist1, max(dist2, dist3))}
 
-    # Mean commissural angle
-    # does not work yet
+    # Commissural angles
     class measure_meanCommissuralAngle:
 
         def __init__(self, landmarks):
@@ -409,7 +412,7 @@ class landmarking_computeMeasurements_simplified:
                 "LN_angle": self.__angle_between_vectors(vector_LN, -vector_RN),
             }
     
-            return {'RL_angle':angles["RL_angle"], 'RN_angle':angles["RN_angle"], 'LN_angle':angles["LN_angle"], 
+            return {'RL_angle':angles["RL_angle"], 'RN_angle':angles["RN_angle"], 'LN_angle':angles["LN_angle"],
                     'mean_commissural_angle': np.mean(list(angles.values()))}
 
     # the angle between basal ring and commissural angle
@@ -481,8 +484,8 @@ class landmarking_computeMeasurements_simplified:
         measure_ICD   = landmarking_computeMeasurements_simplified.measure_IC_Distance(self.landmarks)
         measure_FA    = landmarking_computeMeasurements_simplified.measure_FlatAngles(self.landmarks)
         measure_BR    = landmarking_computeMeasurements_simplified.measure_BasalRing(self.landmarks)
-        measure_mCH = landmarking_computeMeasurements_simplified.measure_meanCommisuralHeight(self.landmarks)
-        measure_ST = landmarking_computeMeasurements_simplified.measure_Sinutubular(self.landmarks)
+        measure_mCH = landmarking_computeMeasurements_simplified.measure_meanCommissuralHeight(self.landmarks)
+        measure_ST = landmarking_computeMeasurements_simplified.measure_Sinotubular(self.landmarks)
         measure_BR_VA = landmarking_computeMeasurements_simplified.measure_BR_VerticalAngles(self.landmarks)
         measure_CD = landmarking_computeMeasurements_simplified.measure_CommissuralDiameter(self.landmarks)
         measure_BR_C_PA = landmarking_computeMeasurements_simplified.measure_BR_C_plane_angle(self.landmarks)
@@ -523,21 +526,21 @@ class landmarking_computeMeasurements_simplified:
         elif metric_name == 'BR_diameter':
             return landmarking_computeMeasurements_simplified.measure_BasalRing(self.landmarks, self.ellipse_RLN).compute()['BR_diameter']
         elif metric_name == 'RL_comm_height':
-            return landmarking_computeMeasurements_simplified.measure_meanCommisuralHeight(self.landmarks, self.ellipse_RLN).compute()['RL_comm_height']
+            return landmarking_computeMeasurements_simplified.measure_meanCommissuralHeight(self.landmarks, self.ellipse_RLN).compute()['RL_comm_height']
         elif metric_name == 'RN_comm_height':
-            return landmarking_computeMeasurements_simplified.measure_meanCommisuralHeight(self.landmarks, self.ellipse_RLN).compute()['RN_comm_height']
+            return landmarking_computeMeasurements_simplified.measure_meanCommissuralHeight(self.landmarks, self.ellipse_RLN).compute()['RN_comm_height']
         elif metric_name == 'LN_comm_height':
-            return landmarking_computeMeasurements_simplified.measure_meanCommisuralHeight(self.landmarks, self.ellipse_RLN).compute()['LN_comm_height']
-        elif metric_name == 'mean_comm_heigh':
-            return landmarking_computeMeasurements_simplified.measure_meanCommisuralHeight(self.landmarks, self.ellipse_RLN).compute()['mean_comm_heigh']
+            return landmarking_computeMeasurements_simplified.measure_meanCommissuralHeight(self.landmarks, self.ellipse_RLN).compute()['LN_comm_height']
+        elif metric_name == 'mean_comm_height':
+            return landmarking_computeMeasurements_simplified.measure_meanCommissuralHeight(self.landmarks, self.ellipse_RLN).compute()['mean_comm_height']
         elif metric_name == 'ST_perimeter':
-            return landmarking_computeMeasurements_simplified.measure_Sinutubular(self.landmarks, self.ellipse_Sinu).compute()['ST_perimeter']
+            return landmarking_computeMeasurements_simplified.measure_Sinotubular(self.landmarks, self.ellipse_Sinu).compute()['ST_perimeter']
         elif metric_name == 'ST_max':
-            return landmarking_computeMeasurements_simplified.measure_Sinutubular(self.landmarks, self.ellipse_Sinu).compute()['ST_max']
+            return landmarking_computeMeasurements_simplified.measure_Sinotubular(self.landmarks, self.ellipse_Sinu).compute()['ST_max']
         elif metric_name == 'ST_min':
-            return landmarking_computeMeasurements_simplified.measure_Sinutubular(self.landmarks, self.ellipse_Sinu).compute()['ST_min']
+            return landmarking_computeMeasurements_simplified.measure_Sinotubular(self.landmarks, self.ellipse_Sinu).compute()['ST_min']
         elif metric_name == 'ST_diameter':
-            return landmarking_computeMeasurements_simplified.measure_Sinutubular(self.landmarks, self.ellipse_Sinu).compute()['ST_diameter']
+            return landmarking_computeMeasurements_simplified.measure_Sinotubular(self.landmarks, self.ellipse_Sinu).compute()['ST_diameter']
         elif metric_name == 'R_vertical_angle':
             return landmarking_computeMeasurements_simplified.measure_BR_VerticalAngles(self.landmarks, self.ellipse_RLN).compute()['R_vertical_angle']
         elif metric_name == 'N_vertical_angle':
@@ -578,7 +581,7 @@ class landmarking_computeMeasurements_simplified:
         metrics['RL_comm_height']         = self.compute_individual_metric('RL_comm_height')
         metrics['RN_comm_height']         = self.compute_individual_metric('RN_comm_height')
         metrics['LN_comm_height']         = self.compute_individual_metric('LN_comm_height')
-        metrics['mean_comm_heigh']        = self.compute_individual_metric('mean_comm_heigh')
+        metrics['mean_comm_height']        = self.compute_individual_metric('mean_comm_height')
         metrics['ST_perimeter']           = self.compute_individual_metric('ST_perimeter')
         metrics['ST_max']                 = self.compute_individual_metric('ST_max')
         metrics['ST_min']                 = self.compute_individual_metric('ST_min')
@@ -601,7 +604,7 @@ class landmarking_computeMeasurements_simplified:
         return {'IC_R':['RLC', 'RNC', 'LNC'], 'IC_L':['RLC', 'RNC', 'LNC'], 'IC_N':['RLC', 'RNC', 'LNC'], 'IC_distance':['RLC', 'RNC', 'LNC'],
                 'R_flat_angle':['RLC', 'RNC', 'LNC'], 'L_flat_angle':['RLC', 'RNC', 'LNC'], 'N_flat_angle':['RLC', 'RNC', 'LNC'],
                 'BR_perimeter':['R', 'L', 'N'], 'BR_max':['R', 'L', 'N'], 'BR_min':['R', 'L', 'N'], 'BR_diameter':['R', 'L', 'N'],
-                'RL_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'RN_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'LN_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'mean_comm_heigh':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'],
+                'RL_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'RN_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'LN_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'mean_comm_height':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'],
                 'ST_perimeter':['RLC', 'RNC', 'LNC'], 'ST_max':['RLC', 'RNC', 'LNC'], 'ST_min':['RLC', 'RNC', 'LNC'], 'ST_diameter':['RLC', 'RNC', 'LNC'],
                 'R_vertical_angle':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'N_vertical_angle':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'L_vertical_angle':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'mean_vertical_angle':['R', 'L', 'N', 'RLC', 'RNC', 'LNC'],
                 'commissural_diameter':['RLC', 'RNC', 'LNC'], 'RL_angle':['RLC', 'RNC', 'LNC'], 'RN_angle':['RLC', 'RNC', 'LNC'], 'LN_angle':['RLC', 'RNC', 'LNC'], 'mean_commissural_angle':['RLC', 'RNC', 'LNC'],

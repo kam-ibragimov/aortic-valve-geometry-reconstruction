@@ -7,16 +7,8 @@ openpyxl
 matplotlib
 scikit-learn
 nnunetv2
-totalsegmentator
-trimesh
-rtree
-numpy-stl
-open3d
-torchvision
 torch
 torch_geometric
 psutil
 medpy
-pyvista
-pycpd
 morpho-gcn @ git+https://github.com/kam-ibragimov/morpho-gcn.git

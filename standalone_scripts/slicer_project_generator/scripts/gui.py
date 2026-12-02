@@ -5,23 +5,18 @@ import os
 
 
 def ask_add_gh_results(folder_path):
-    """Окно выбора .nii.gz файла для добавления GH результатов.
-       Возвращает путь к выбранному файлу или None, если отмена.
+    """Window to choose a .nii.gz file with GH results to add.
+       Returns the path of the chosen file, or None if cancelled.
     """
-    # привязываем scrollregion к содержимому
+    # bind scrollregion to the content
     def update_scrollregion(event):
         canvas.configure(scrollregion=canvas.bbox("all"))
 
-    # поддержка прокрутки колесом
+    # mouse wheel scrolling
     def _on_mousewheel(event):
         canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
-    # # при прокрутке колесом — обновляем положение ползунка
-    # def on_scroll(*args):
-    #     canvas.yview(*args)
-    #     scrollbar.set(*args)
-
-    # кнопки
+    # buttons
     def confirm():
         nonlocal selected_file
         chosen = [f for var, f in vars_ if var.get()]
@@ -40,38 +35,31 @@ def ask_add_gh_results(folder_path):
         selected_file = None
         root.destroy()
 
-    # собираем список файлов
+    # collect the list of files
     files = [f for f in os.listdir(folder_path) if f.endswith(".nii.gz")]
     if not files:
         messagebox.showinfo("No Files", f"No .nii.gz files found in:\n{folder_path}")
         return None
 
-    selected_file = None  # сюда запишем результат
+    selected_file = None  # the result goes here
 
-    # создаем окно
+    # create the window
     root = tk.Tk()
     root.title("Select GH Result File")
 
-    # центрируем окно
+    # centre the window
     root.geometry("400x400")
-    # root.resizable(False, False)
 
-    # подпись
+    # label
     tk.Label(root, text="Select a GH result file:", font=("Arial", 11))
-    # label.pack(pady=10)
 
-    # скроллируемый список с чекбоксами
+    # scrollable list with checkboxes
     frame = tk.Frame(root)
     frame.pack(fill="both", expand=True, padx=10, pady=10)
 
     canvas = tk.Canvas(frame, borderwidth=0, highlightthickness=0)
     scrollbar = tk.Scrollbar(frame, orient="vertical", command=canvas.yview)
     scrollable_frame = tk.Frame(canvas)
-
-    # scrollable_frame.bind(
-    #     "<Configure>",
-    #     lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-    # )
 
     canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
     canvas.configure(yscrollcommand=scrollbar.set)
@@ -83,12 +71,12 @@ def ask_add_gh_results(folder_path):
 
     canvas.bind("<MouseWheel>", _on_mousewheel)
 
-    # создаем чекбоксы
+    # create the checkboxes
     vars_ = []
     list_files = sort_cases(files)
     for f in list_files:
         var = tk.BooleanVar()
-        chk = tk.Checkbutton(scrollable_frame, text=f[:-7], variable=var)  # убираем .nii.gz
+        chk = tk.Checkbutton(scrollable_frame, text=f[:-7], variable=var)  # drop .nii.gz
         chk.pack(anchor="w", pady=2)
         vars_.append((var, f))
 
@@ -108,19 +96,19 @@ def sort_cases(cases):
     def key_func(case):
         match = re.match(r'([a-zA-Z]+)(\d+)', case)
         if match:
-            prefix = match.group(1)   # буквы
-            number = int(match.group(2))  # число
+            prefix = match.group(1)   # letters
+            number = int(match.group(2))  # number
             return (prefix, number)
         return (case, float("inf"))
     return sorted(cases, key=key_func)
 
 
 def center_window(root, width=400, height=400):
-    # ширина/высота экрана
+    # screen width/height
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
 
-    # вычисляем координаты для центра
+    # coordinates of the centre
     x = (screen_width // 2) - (width // 2)
     y = (screen_height // 2) - (height // 2)
 
@@ -131,11 +119,11 @@ class CaseSelector:
         self.cases = sort_cases(cases)
         self.gh_lines_pred_mask_folder = gh_lines_pred_mask_folder
         self.selected = None
-        self.add_gh_results = False  # новое поле для хранения ответа
+        self.add_gh_results = False  # new field for the answer
 
     def run(self):
 
-        # сначала показываем окно с вопросом
+        # first show the window with the question
         self.add_gh_results = ask_add_gh_results(self.gh_lines_pred_mask_folder)
 
         if self.add_gh_results:
@@ -145,10 +133,10 @@ class CaseSelector:
             root = tk.Tk()
             root.title("Case Selection")
 
-            # центрируем окно
+            # centre the window
             center_window(root, width=400, height=400)
 
-            # подпись
+            # label
             label = tk.Label(root, text="Case Selection:", font=("Arial", 12))
             label.pack(pady=10)
 
@@ -163,11 +151,11 @@ class CaseSelector:
             scrollbar.pack(side="right", fill="y")
             listbox.pack(side="left", fill="both", expand=True)
 
-            # заполняем список
+            # fill the list
             for case in self.cases:
                 listbox.insert(tk.END, case)
 
-            # кнопка подтверждения
+            # confirm button
             def confirm():
                 selection = listbox.curselection()
                 if not selection:

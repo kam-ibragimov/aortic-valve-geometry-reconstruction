@@ -1,7 +1,17 @@
 import os
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# repository root: for the project packages (data_postprocessing); standalone_scripts/: for
+# imports like slicer_project_generator.scripts... when the script is run directly
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "standalone_scripts"))
+
+from configurator.local_paths import get_data_path
 from slicer_project_generator.scripts.gui import CaseSelector
 from slicer_project_generator.scripts.generator import ProjectGenerator
-from slicer_project_generator.scripts.utils import get_available_cases, json_reader
+from data_preprocessing.text_worker import json_reader
 
 def main(data_path):
     dict_all_case_path = os.path.join(data_path, "dict_all_case.json")
@@ -11,7 +21,6 @@ def main(data_path):
     pred_aorta_mask_folder = os.path.join(data_path,  "nnUNet_folder", "nnUNet_test", "Dataset421_AortaSegment_consolidated")
     gh_lines_pred_mask_folder = os.path.join(data_path, "nnUNet_folder", "nnUNet_test", "Dataset424_GhLines")
     ci_lines_pred_mask_folder = os.path.join(data_path, "nnUNet_folder", "nnUNet_test", "Dataset425_CiLines")
-    br_2d_pred_mask_folder = os.path.join(data_path, "nnUNet_folder", "nnUNet_test", "Dataset426_2DBasalRing")
     dict_all_case = json_reader(dict_all_case_path)
     # get a list of cases
     cases = list(dict_all_case.keys())
@@ -36,12 +45,10 @@ def main(data_path):
                                  case_data=dict_all_case[selected_case],
                                  gh_lines_pred_mask_file=gh_lines_pred_mask_file,
                                  ci_lines_pred_mask_file=_pred_file(ci_lines_pred_mask_folder),
-                                 br_2d_pred_mask_file=_pred_file(br_2d_pred_mask_folder),
                                  pred_aorta_mask_file=_pred_file(pred_aorta_mask_folder))
     project_file = generator.generate()
 
     print(f"Project created: {project_file}")
 
 if __name__ == "__main__":
-    data_path = "C:/Users/Kamil/Aortic_valve/data/"
-    main(data_path)
+    main(get_data_path(sys.argv[1] if len(sys.argv) > 1 else None))

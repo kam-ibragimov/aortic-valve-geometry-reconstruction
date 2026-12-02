@@ -19,11 +19,8 @@ include = [
     "data_postprocessing*",
     "data_preprocessing*",
     "data_visualization*",
-    "experiments*",
     "interobserver_study*",
     "models*",
-    "optimization*",
-    "slicer_project_generator*",
-    "utility*",
+    "morphometry*",
 ]
 namespaces = true

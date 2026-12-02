@@ -9,21 +9,21 @@ def _save_combined_mean_sd(df, measurements, save_txt_path,
                            method1_col="abs_err_gnn", method2_col="abs_err_center",
                            method1_label="GNN", method2_label="Center"):
     """
-    Считает mean ± sd для объединённого списка measurements
-    и сохраняет результат в txt.
+    Computes mean +- sd over the combined list of measurements
+    and saves the result to txt.
     """
 
-    # фильтрация по списку measurement
+    # filter by the list of measurements
     subset = df[df["measurement"].isin(measurements)]
 
     if subset.empty:
-        raise ValueError("Нет данных для переданных measurement.")
+        raise ValueError("No data for the given measurements.")
 
     m1_vals = subset[method1_col].dropna()
     m2_vals = subset[method2_col].dropna()
 
     if len(m1_vals) == 0 and len(m2_vals) == 0:
-        raise ValueError("Нет числовых значений для расчёта.")
+        raise ValueError("No numeric values to compute.")
 
     m1_mean = m1_vals.mean()
     m1_sd = m1_vals.std()
@@ -31,7 +31,7 @@ def _save_combined_mean_sd(df, measurements, save_txt_path,
     m2_mean = m2_vals.mean()
     m2_sd = m2_vals.std()
 
-    # --- запись в txt ---
+    # --- write to txt ---
     with open(save_txt_path, "w", encoding="utf-8") as f:
 
         f.write("Combined measurements\n")
@@ -317,7 +317,7 @@ def _plot_group(df, parameter_keys, save_path, title,
     plt.close()
 
 
-def creat_box_plot(result_path, file_name,
+def create_box_plot(result_path, file_name,
                    method1_col="abs_err_gnn", method2_col="abs_err_center",
                    method1_label="GNN", method2_label="Center of mass",
                    method3_col=None, method3_label=None):
@@ -331,8 +331,6 @@ def creat_box_plot(result_path, file_name,
     angle_mean_txt_path = os.path.join(result_path, "mean_angle.txt")
     df = pd.read_csv(str(data_file_path))
 
-    # measurements = sorted(df["measurement"].unique())
-
     length_par_dict ={
         'BR_perimeter': ["BR_per", "Basal ring perimeter"],
         'BR_max': ["BR_max", "Maximum basal ring diameter"],
@@ -345,7 +343,7 @@ def creat_box_plot(result_path, file_name,
         'RL_comm_height': ["CH_RL", "Commissural height between right and left leaflets"],
         'RN_comm_height': ["CH_RN", "Commissural height between right and non-coronary leaflets"],
         'LN_comm_height': ["CH_LN", "Commissural height between left and non-coronary leaflets"],
-        'mean_comm_heigh': ["CH_avg", "Mean commissural height"],
+        'mean_comm_height': ["CH_avg", "Mean commissural height"],
         'ST_perimeter': ["ST_per", "Sino-tubular junction perimeter"],
         'ST_max': ["ST_max", "Maximum STJ diameter"],
         'ST_min': ["ST_min", "Minimum STJ diameter"],
@@ -367,7 +365,6 @@ def creat_box_plot(result_path, file_name,
         'mean_vertical_angle': ["VA_avg", "Mean vertical leaflet angle"],
         'BR_C_plane_angle': ["BCA", "Angle between the basal ring plane and the commissural plane"]
     }
-    # 'mean_commissural_angle': "Mean commissural angle",
 
     angle_list = [
         'R_flat_angle', 'L_flat_angle', 'N_flat_angle', 'R_vertical_angle', 'L_vertical_angle', 'N_vertical_angle',
@@ -515,8 +512,13 @@ def plot_robustness_noise(robustness_folder, save_folder=None):
 
 
 if __name__ == "__main__":
+    import sys
+    from pathlib import Path
 
-    result_path = r'C:\Users\Kamil\Aortic_valve\data\gnn_folder\results'
-    # result_path = r'D:\science\Aortic_valve\GNN\results'
+    # repository root: to import configurator when the script is run directly
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from configurator.local_paths import get_data_path
+
+    result_path = os.path.join(get_data_path(sys.argv[1] if len(sys.argv) > 1 else None), "gnn_folder", "results")
     file_name = "gnn_vs_center_comparison.csv"
-    creat_box_plot(result_path, file_name)
+    create_box_plot(result_path, file_name)

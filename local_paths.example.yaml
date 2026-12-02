@@ -1,0 +1,6 @@
+# Template for local machine paths. Copy to local_paths.yaml (ignored by git)
+# and set your own paths. Keys are OS names from platform.system(): Windows, Linux.
+# Only the OS you run the code on has to be filled in.
+data_path:
+  Windows: C:/path/to/data/
+  Linux: /path/to/data/

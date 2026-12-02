@@ -2,15 +2,9 @@
 # the GH/CI centre-line curves at the mask boundary. The algorithm chosen here sets where the
 # clipped curve ends, so changing it shifts the GH/CI curve ends.
 #
-# Own code, no MeshMetrics dependency (2026-11-27). History:
-#   - 2025-12-11 .. 2026-10-12: vtk_meshing came from MeshMetrics (git install), which used
-#     SurfaceNets since 2025-08-20; 2026-10-12 that SurfaceNets version (0.2.1, 2a888b1) was
-#     vendored here.
-#   - The GH/CI curves in dict_all_case and the published results (run of 2026-10-12) were,
-#     however, built with discrete marching cubes - the algorithm MeshMetrics returned to on
-#     2026-10-03 (v1.0+). Marching cubes reproduces those curves (264/336 within 0.05 mm,
-#     SurfaceNets 27/336) and lies closer to the GT curves (MPCD GH 0.694 vs 0.711 mm,
-#     CI 0.542 vs 0.567 mm), so it is used here.
+# Discrete marching cubes is used: it reproduces the GH/CI curves of the published results
+# (264/336 within 0.05 mm, SurfaceNets 27/336) and lies closer to the GT curves
+# (MPCD GH 0.694 vs 0.711 mm, CI 0.542 vs 0.567 mm).
 # The mask is meshed in index space and the points are then mapped to world coordinates
 # (spacing, origin, direction), so no SimpleITK<->VTK image conversion package is needed.
 

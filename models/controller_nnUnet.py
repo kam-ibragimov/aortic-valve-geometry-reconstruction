@@ -1,39 +1,32 @@
-import os
 import shutil
 from pathlib import Path
 
+from configurator.file_utils import clear_folder
 from data_preprocessing.text_worker import add_info_logging
-# Алиас: имя keep_largest_component занято параметром process_nnunet
+# Alias: the name keep_largest_component is taken by a parameter of process_nnunet
 from data_postprocessing.mask_analysis import keep_largest_component as _keep_largest_component
 from nnunetv2.dataset_conversion.generate_dataset_json import generate_dataset_json
 from models.implementation_nnUnet import nnUnet_trainer
 
 
-def _clear_folder(folder):
-    """Очищает папку, удаляя все файлы и подпапки"""
-    if not folder.exists():
-        add_info_logging(f"Folder '{str(folder)}' does not exist.", "work_logger")
-        return
+# All networks of the project take one CT channel in .nii.gz; only the labels differ
+CHANNEL_NAMES = {0: "CT"}
+FILE_ENDING = ".nii.gz"
 
-    for item in folder.iterdir():
-        if item.is_file() or item.is_symlink():
-            item.unlink()  # Удаляем файл или символическую ссылку
-        elif item.is_dir():
-            shutil.rmtree(item)  # Удаляем папку рекурсивно
 
 
 def _configure_folder(base_folder, ds_folder_name):
     subfolders = ["imagesTr", "imagesTs", "labelsTr"]
 
     (base_folder/"nnUNet_preprocessed").mkdir(exist_ok=True)
-    _clear_folder(base_folder/"nnUNet_raw"/ds_folder_name)
+    clear_folder(base_folder/"nnUNet_raw"/ds_folder_name)
     (base_folder/"nnUNet_raw"/ds_folder_name).mkdir(parents=True, exist_ok=True)
     (base_folder/"nnUNet_results").mkdir(exist_ok=True)
     (base_folder/"nnUNet_test").mkdir(exist_ok=True)
-    _clear_folder(base_folder/"original_mask"/ds_folder_name)
+    clear_folder(base_folder/"original_mask"/ds_folder_name)
     (base_folder/"original_mask"/ds_folder_name).mkdir(parents=True, exist_ok=True)
 
-    # Создаем папки, если их нет
+    # Create the folders if missing
     for subfolder in subfolders:
         (base_folder/"nnUNet_raw"/ds_folder_name/subfolder).mkdir(exist_ok=True)
 
@@ -46,7 +39,7 @@ def _get_file_list(df, series_type, column, suffix, base_path):
 
 
 def _copy_img(input_imgs_path, output_folder, rename=False):
-    _clear_folder(output_folder)
+    clear_folder(output_folder)
     for img_path in input_imgs_path:
         if rename:
             case_name = img_path.name[:-7]
@@ -56,9 +49,9 @@ def _copy_img(input_imgs_path, output_folder, rename=False):
 
 
 def process_nnunet(folder, ds_folder_name, id_case, folder_image_path,
-                   folder_mask_path, dict_dataset, train_test_lists, create_ds=False,
+                   folder_mask_path, labels, train_test_lists, create_ds=False,
                    training_mod=False, predicting_mod=False, save_probabilities=True,
-                   network="3d_fullres", keep_largest_component=False):
+                   network="3d_fullres", keep_largest_component=False, device="cuda"):
 
     folder = Path(folder)
 
@@ -88,15 +81,15 @@ def process_nnunet(folder, ds_folder_name, id_case, folder_image_path,
         _copy_img(list_test_mask, folder / "original_mask" / ds_folder_name)
 
         generate_dataset_json(str(folder/ "nnUNet_raw" / ds_folder_name),
-                              channel_names=dict_dataset["channel_names"],
-                              labels=dict_dataset["labels"],
+                              channel_names=CHANNEL_NAMES,
+                              labels=labels,
                               num_training_cases=len(list_train_case),
-                              file_ending=dict_dataset["file_ending"])
+                              file_ending=FILE_ENDING)
 
     if training_mod:
         model_nnUnet = nnUnet_trainer(str(folder))
         model_nnUnet.preprocessing(task_id=id_case)
-        model_nnUnet.train(task_id=id_case, fold="all", network=network)
+        model_nnUnet.train(task_id=id_case, fold="all", network=network, device=device)
 
     if predicting_mod:
         input_folder = Path(folder / "nnUNet_raw" / ds_folder_name / "imagesTs")
@@ -106,11 +99,12 @@ def process_nnunet(folder, ds_folder_name, id_case, folder_image_path,
                                 output_folder=str(output_folder),
                                 task_id=id_case, fold="all",
                                 save_probabilities=save_probabilities,
-                                network=network)
+                                network=network,
+                                device=device)
 
         if keep_largest_component:
-            # Постобработка: удаляем ложные фрагменты, маски перезаписываются на месте.
-            # Файлы вероятностей (.npz) не меняются.
+            # Post-processing: remove false fragments, the masks are overwritten in place.
+            # The probability files (.npz) are not changed.
             for mask_path in sorted(output_folder.glob("*.nii.gz")):
                 removed = _keep_largest_component(mask_path)
                 if removed:

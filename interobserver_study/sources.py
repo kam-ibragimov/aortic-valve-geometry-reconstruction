@@ -8,7 +8,7 @@ import numpy as np
 from data_preprocessing.oblique_slice_extractor import correct_br_points_to_plane
 from data_preprocessing.text_worker import add_info_logging
 
-from interobserver_study.slicer_txt_parser import get_case_number, parse_slicer_txt
+from data_preprocessing.slicer_txt_parser import get_case_number, parse_slicer_txt
 
 LANDMARK_KEYS = ['R', 'L', 'N', 'RLC', 'RNC', 'LNC']
 CURVE_KEYS = ['RGH', 'LGH', 'NGH', 'RCI', 'LCI', 'NCI']

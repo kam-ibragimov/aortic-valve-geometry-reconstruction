@@ -1,28 +1,19 @@
 import os
 import json
-from ftplib import all_errors
 
 import numpy as np
 import pandas as pd
-import nibabel as nib
 from pathlib import Path
 from datetime import datetime
 import SimpleITK as sitk
-from typing import Dict, List
-from data_postprocessing.evaluation_analysis import compute_metrics_gh_line, compute_metrics_gh_line_v2
-from data_postprocessing.montecarlo import LandmarkingMonteCarlo
 from data_postprocessing.mask_analysis import (mask_comparison, LandmarkCentersCalculator,
-                                               new_spline_from_pixel_coord, load_new_coords_org,
                                                extract_boundary_curve_world)
-from data_postprocessing.plotting_graphs import summarize_and_plot, plot_group_comparison, plot_table
+from data_postprocessing.plotting_graphs import plot_group_comparison, plot_table
 from data_postprocessing.curve_utils import (resample_curve, sample_closed_curve_uniform,
                                              mean_point_to_curve_distance, point_to_curve_distances,
                                              load_labels_mask_sitk, vtk_to_numpy, apply_bezier_anchor)
 from data_preprocessing.text_worker import add_info_logging
 from data_preprocessing.oblique_slice_extractor import extract_3d_mask_section
-from models.controller_nnUnet import process_nnunet
-from data_postprocessing.metrics_config import metric_to_landmarks
-from data_postprocessing.geometric_metrics import controller_metrics
 from data_postprocessing.vtk_analysis import CenterlineExtractor
 
 
@@ -38,13 +29,6 @@ def load_mask(file_path, probabilities_map=True):
         return mask_array, labels
 
 
-def _sample_curve_points(vtk_curve, n_points):
-    pts = vtk_to_numpy(vtk_curve)
-    if len(pts) < 2:
-        return None
-    return resample_curve(pts, n_points)
-
-
 def curve_lines_analysis(data_path,
                          result_path,
                          folder_name,
@@ -53,8 +37,6 @@ def curve_lines_analysis(data_path,
                          name_result_folder,
                          spline_smoothing=1.0,
                          probabilities_map=True,
-                         original_mask=False,
-                         points2points=False,
                          curve2points=False,
                          n_curve_points=None,
                          anchor_keys=None,
@@ -66,7 +48,6 @@ def curve_lines_analysis(data_path,
     predictions = {}
     nnUNet_folder = os.path.join(data_path, "nnUNet_folder")
     result_mask_folder = os.path.join(nnUNet_folder, "nnUNet_test", folder_name)
-    original_mask_folder = os.path.join(nnUNet_folder, "original_mask", folder_name)
 
     group_label_map = {
         "all": "All",
@@ -74,93 +55,6 @@ def curve_lines_analysis(data_path,
         "p": "Slo. path.",
         "n": "Slo. norm."
     }
-
-    if points2points:
-        per_case_p2p_csv = os.path.join(str(result_folder_path), "per_case_p2p_metrics.csv")
-        metrics_name = ["RMSD", "MED", "SD", "LengthDiff"]
-
-        if os.path.exists(per_case_p2p_csv):
-            # Загружаем данные из файлов
-            add_info_logging("Using cached metrics from CSV files", "work_logger")
-            df = pd.read_csv(per_case_p2p_csv)
-        else:
-            per_case_p2p_data = []
-
-            ext = "*.npz" if probabilities_map else "*.nii.gz"
-            files = list(Path(result_mask_folder).glob(ext))
-
-            for file_path in files:
-                rmsd_metric = []
-                med_metric = []
-                sd_metric = []
-                ld_metric = []
-                metrics = {}
-                case_name = file_path.name[:-4] if probabilities_map else file_path.name[:-7]
-                first_char = case_name[0]
-                masks_pred, levels_pred = load_mask(file_path, probabilities_map)
-                original_mask_path = os.path.join(original_mask_folder, case_name + ".nii.gz")
-                for label in range(1, levels_pred):
-                    if probabilities_map:
-                        mask_pred = masks_pred["probabilities"][label]
-                    else:
-                        mask_pred = (masks_pred == label).astype(np.uint8)
-                    new_coords_org = load_new_coords_org(mask_path=original_mask_path,
-                                                         label=label,
-                                                         coord_org=dict_cases[case_name][keys_to_need[label]],
-                                                         original_mask=original_mask)
-                    new_coords_pred = new_spline_from_pixel_coord(mask_pred, str(original_mask_path))
-                    temp_metrics = compute_metrics_gh_line(new_coords_org, new_coords_pred)
-                    rmsd_metric.append(temp_metrics["RMSD"])
-                    med_metric.append(temp_metrics["MED"])
-                    sd_metric.append(temp_metrics["SD"])
-                    ld_metric.append(temp_metrics["LengthDiff"])
-                metrics["case"] = case_name
-                metrics["group"] = first_char
-                metrics["RMSD"] = np.mean(rmsd_metric)
-                metrics["MED"] = np.mean(med_metric)
-                metrics["SD"] = np.mean(sd_metric)
-                metrics["LengthDiff"] = np.mean(ld_metric)
-                per_case_p2p_data.append(metrics)
-
-            # Сохраняем метрики по кейсам
-            df = pd.DataFrame(per_case_p2p_data)
-            df.to_csv(per_case_p2p_csv, index=False)
-
-        for metric_name in metrics_name:
-            data_for_plot = df[['group', metric_name]].dropna(how='any')
-            plot_group_comparison('group', metric_name, group_label_map, data_for_plot,
-                                  os.path.join(str(result_folder_path), name_result_folder))
-        data_table = [
-            ["All",
-             round(df["RMSD"].mean(numeric_only=True), 2),
-             round(df["MED"].mean(numeric_only=True), 2),
-             round(df["SD"].mean(numeric_only=True), 2),
-             round(df["LengthDiff"].mean(numeric_only=True), 2),
-             int(len(df["group"]))],
-            ["German\npathology",
-             round(df[df['group'] == "g"]["RMSD"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "g"]["MED"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "g"]["SD"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "g"]["LengthDiff"].mean(numeric_only=True), 2),
-             int(len(df[df['group'] == "g"]))],
-            ["Slovenian\npathology",
-             round(df[df['group'] == "p"]["RMSD"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "p"]["MED"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "p"]["SD"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "p"]["LengthDiff"].mean(numeric_only=True), 2),
-             int(len(df[df['group'] == "p"]))],
-            ["Slovenian\nnormal",
-             round(df[df['group'] == "n"]["RMSD"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "n"]["MED"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "n"]["SD"].mean(numeric_only=True), 2),
-             round(df[df['group'] == "n"]["LengthDiff"].mean(numeric_only=True), 2),
-             int(len(df[df['group'] == "n"]))],
-        ]
-        columns = ["Type", "Root Mean Square\nDistancer, mm", "Mean Euclidean\nDistance, mm",
-                   "Standard Deviation\nof Distances, mm", "Mean Length\nDifference, mm", "Number of\nimages"]
-
-        results_table_p2p_path = os.path.join(result_folder_path, f"landmark_errors_p2p_{folder_name}.png")
-        plot_table(data_table, columns, results_table_p2p_path)
 
     if curve2points:
         per_case_c2p_csv = os.path.join(str(result_folder_path), "per_case_c2p_metrics.csv")
@@ -286,54 +180,37 @@ def curve_lines_analysis(data_path,
             plot_table(nf_table, nf_columns, nf_table_path)
             add_info_logging(f"Not found curves total: {len(df_nf)}", "work_logger")
 
-    if points2points or curve2points:
+    if curve2points:
         add_info_logging("Analysis completed", "work_logger")
 
     return predictions
 
 
-def _detect_plane_offset(distances, cv_threshold=0.20, min_mean_mm=0.5):
-    """True if all GT-to-curve distances are approximately equal, indicating
-    a systematic shift (e.g. wrong annotation plane).
-    Criterion: CV = std/mean < cv_threshold.
-    min_mean_mm guards against flagging near-perfect predictions."""
-    mean_d = float(np.mean(distances))
-    if mean_d < min_mean_mm:
-        return False
-    return float(np.std(distances)) / mean_d < cv_threshold
-
-
-def _br_section_masks(mask_folder, dict_cases, size_hw):
-    """(case_name, 2D-маска BR) для каждого кейса папки mask_folder.
-    size_hw=None: папка содержит 2D-предсказания сети, файлы читаются как есть.
-    size_hw задан: папка содержит 3D-маски корня, BR — их сечение плоскостью R/L/N_pred."""
+def _br_section_masks(mask_folder, dict_cases):
+    """(case_name, 2D section) for each case of mask_folder: the 3D aortic root mask is cut
+    by the R/L/N_pred plane, the contour of the section is the basal ring."""
     for file_path in sorted(Path(mask_folder).glob("*.nii.gz")):
         case_name = file_path.name[:-7]
-        if size_hw is None:
-            yield case_name, sitk.ReadImage(str(file_path))
-            continue
         points = dict_cases.get(case_name, {})
         if not all(k in points for k in ("R_pred", "L_pred", "N_pred")):
             add_info_logging(f"BR from 3D mask section: no R/L/N_pred for case {case_name} "
-                             f"(run analys_result_6_landmarks first).", "work_logger")
+                             f"(run analysis_result_6_landmarks first).", "work_logger")
             continue
         yield case_name, extract_3d_mask_section(file_path, points["R_pred"], points["L_pred"],
-                                                 points["N_pred"], size_hw)
+                                                 points["N_pred"])
 
 
-def basal_ring_analysis(data_path, result_path, folder_name, dict_cases,
-                        plane_offset_mode="none", n_curve_points=None, section_size_hw=None,
-                        use_cache=True):
-    # plane_offset_mode: "none"   — все смещения False
-    #                    "detect" — статистическое вычисление _detect_plane_offset
-    #                    "key"    — читать "BR - plane offset" из dict_cases
-    # folder_name: папка предсказаний в nnUNet_test. section_size_hw=None — это 2D-маски BR
-    # от 2D-сети; если задан — это 3D-маски корня, BR берётся их сечением плоскостью
-    # R/L/N_pred на холсте этого размера.
-    # use_cache=False: пересчитать, даже если CSV и br_predictions.json за сегодня уже есть
-    # (иначе после смены метода или кода в тот же день подхватятся старые точки BR_pred).
+def basal_ring_analysis(data_path, result_path, folder_name, result_name, dict_cases,
+                        n_curve_points=None, use_cache=True):
+    # Network quality on BR: GT "BR - closed" is already projected onto the R/L/N plane by step br_plane_offset
+    # (process_br_plane_corrections), so all cases are evaluated without exceptions. Whether the markup is
+    # offset and by how much: see that step (result/br_plane_offset.csv).
+    # folder_name: folder of the 3D aortic root masks in nnUNet_test; BR is taken as their section
+    # by the R/L/N_pred plane.
+    # result_name: name of the result folder in result_path (the date is appended).
+    # use_cache=False: recompute even if the CSV and br_predictions.json of today already exist
+    # (otherwise, after a change of method or code on the same day, old BR_pred points would be reused).
     date_str = datetime.now().strftime("%d_%m_%y")
-    result_name = folder_name if section_size_hw is None else f"{folder_name}_BR_section"
     result_folder_path = os.path.join(result_path, f"{result_name}_{date_str}")
     os.makedirs(result_folder_path, exist_ok=True)
 
@@ -354,15 +231,12 @@ def basal_ring_analysis(data_path, result_path, folder_name, dict_cases,
     needs_recompute = not use_cache or not os.path.exists(per_case_csv)
     if not needs_recompute:
         df = pd.read_csv(per_case_csv)
-        if "plane_offset" not in df.columns:
-            needs_recompute = True
     if not needs_recompute and predictions_json_path and not os.path.exists(predictions_json_path):
         needs_recompute = True
 
     if needs_recompute:
         per_case_data = []
-        for case_name, mask_sitk in _br_section_masks(result_mask_folder, dict_cases,
-                                                      section_size_hw):
+        for case_name, mask_sitk in _br_section_masks(result_mask_folder, dict_cases):
             first_char = case_name[0]
 
             if case_name not in dict_cases or "BR - closed" not in dict_cases[case_name]:
@@ -371,10 +245,9 @@ def basal_ring_analysis(data_path, result_path, folder_name, dict_cases,
 
             mask_array = sitk.GetArrayFromImage(mask_sitk)
 
-            # Сечение 3D-маски — дробная картинка после линейной интерполяции: контур по ней без
-            # бинаризации (см. extract_3d_mask_section)
-            pred_boundary = extract_boundary_curve_world(mask_array, mask_sitk,
-                                                         binarize=section_size_hw is None)
+            # The section of the 3D mask is a fractional image after linear interpolation: its contour is taken
+            # without binarization (see extract_3d_mask_section)
+            pred_boundary = extract_boundary_curve_world(mask_array, mask_sitk, binarize=False)
             if len(pred_boundary) < 2:
                 add_info_logging(f"Empty predicted boundary for case: {case_name}", "work_logger")
                 continue
@@ -383,18 +256,11 @@ def basal_ring_analysis(data_path, result_path, folder_name, dict_cases,
 
             distances = point_to_curve_distances(gt_points, pred_boundary)
             mpcd = float(np.mean(distances))
-            if plane_offset_mode == "detect":
-                offset = _detect_plane_offset(distances)
-            elif plane_offset_mode == "key":
-                offset = dict_cases[case_name].get("BR - plane offset", 0.0) != 0.0
-            else:
-                offset = False
 
             per_case_data.append({
                 "case": case_name,
                 "group": first_char,
-                "MPCD": round(mpcd, 3),
-                "plane_offset": offset
+                "MPCD": round(mpcd, 3)
             })
 
             if n_curve_points:
@@ -413,29 +279,15 @@ def basal_ring_analysis(data_path, result_path, folder_name, dict_cases,
             with open(predictions_json_path) as f:
                 predictions = json.load(f)
 
-    if plane_offset_mode == "key":
-        df["plane_offset"] = df["case"].map(
-            lambda c: dict_cases.get(c, {}).get("BR - plane offset", 0.0) != 0.0
-        )
-    elif plane_offset_mode == "none":
-        df["plane_offset"] = False
-
-    df_valid = df[~df["plane_offset"]]
-
-    data_for_plot = df_valid[['group', 'MPCD']].dropna(how='any')
+    data_for_plot = df[['group', 'MPCD']].dropna(how='any')
     plot_group_comparison('group', 'MPCD', group_label_map, data_for_plot,
                           os.path.join(str(result_folder_path), "basal_ring_comparison"))
 
     def _group_stats(group_key):
         sub = df if group_key is None else df[df['group'] == group_key]
-        total_all = len(sub)
-        if total_all == 0:
-            return float('nan'), 0, "0%"
-        sub_valid = sub[~sub["plane_offset"]]
-        total_valid = len(sub_valid)
-        asd_mean = round(float(sub_valid["MPCD"].mean()), 2) if total_valid > 0 else float('nan')
-        offset_pct = f"{round(100 * sub['plane_offset'].sum() / total_all, 1)}%"
-        return asd_mean, total_valid, offset_pct
+        total = len(sub)
+        asd_mean = round(float(sub["MPCD"].mean()), 2) if total > 0 else float('nan')
+        return asd_mean, total
 
     groups = [
         ("All", None),
@@ -446,20 +298,20 @@ def basal_ring_analysis(data_path, result_path, folder_name, dict_cases,
 
     data_table = []
     for label, group_key in groups:
-        asd_mean, total, offset_pct = _group_stats(group_key)
-        data_table.append([label, asd_mean, total, offset_pct])
+        asd_mean, total = _group_stats(group_key)
+        data_table.append([label, asd_mean, total])
 
-    columns = ["Type", "Mean Point-to-Curve\nDistance, mm", "Number of\nimages", "Plane offset\ncases, %"]
-    plot_table(data_table, columns, os.path.join(result_folder_path, f"br_errors_{folder_name}.png"))
+    columns = ["Type", "Mean Point-to-Curve\nDistance, mm", "Number of\nimages"]
+    plot_table(data_table, columns, os.path.join(result_folder_path, f"br_errors_{result_name}.png"))
     add_info_logging("Basal ring analysis completed", "work_logger")
     return predictions
 
 
 def mask_analysis(data_path, result_path, type_mask, folder_name, pred_folder_name=None, use_cache=True):
-    """pred_folder_name: папка предсказаний в nnUNet_test, если она отличается от folder_name (GT
-    всегда берётся из original_mask/folder_name); результаты пишутся в папку с её именем.
-    use_cache=False: пересчитать метрики, даже если CSV за сегодня уже есть.
-    Возвращает путь к папке результатов."""
+    """pred_folder_name: prediction folder in nnUNet_test if it differs from folder_name (GT
+    is always taken from original_mask/folder_name); results are written to a folder with its name.
+    use_cache=False: recompute the metrics even if the CSV of today already exists.
+    Returns the path of the results folder."""
     pred_folder_name = pred_folder_name or folder_name
     date_str = datetime.now().strftime("%d_%m_%y")
     result_folder_path = os.path.join(result_path, f"{pred_folder_name}_{date_str}")
@@ -475,15 +327,15 @@ def mask_analysis(data_path, result_path, type_mask, folder_name, pred_folder_na
     metrics = ["Dice", "IoU", "HD", "ASSD"]
 
     if use_cache and os.path.exists(per_case_csv):
-        # Загружаем данные из файлов
+        # Load data from files
         add_info_logging("Using cached metrics from CSV files", "work_logger")
         df = pd.read_csv(per_case_csv)
     else:
-        # Пересчитываем метрики
+        # Recompute metrics
         per_case_data = mask_comparison(data_path, type_mask=type_mask, folder_name=folder_name,
                                         pred_folder_name=pred_folder_name)
 
-        # Сохраняем метрики по кейсам
+        # Save per-case metrics
         df = pd.DataFrame(per_case_data)
         df.to_csv(per_case_csv, index=False)
 
@@ -508,7 +360,10 @@ def mask_analysis(data_path, result_path, type_mask, folder_name, pred_folder_na
             row.append(f"{mean_val:.3f} ± {std_val:.3f}")
         row.append(int(len(sub_df)))
         data_table.append(row)
-    columns = ["Type"] + [f"{metric_name}\nmean ± std" for metric_name in metrics] + ["Number of\nimages"]
+    # HD is computed by medpy without voxelspacing, so it is in voxels, not mm
+    units = {"HD": ", voxels"}
+    columns = (["Type"] + [f"{metric_name}{units.get(metric_name, '')}\nmean ± std" for metric_name in metrics]
+               + ["Number of\nimages"])
     results_table_path = os.path.join(result_folder_path, f"aorta_segment_metrics_{pred_folder_name}.png")
     plot_table(data_table, columns, results_table_path)
 
@@ -516,45 +371,10 @@ def mask_analysis(data_path, result_path, type_mask, folder_name, pred_folder_na
     return result_folder_path
 
 
-def experiment_analysis(data_path,
-                        dict_case,
-                        generate_result=False,
-                        find_center_mass=False,
-                        find_monte_carlo=False):
-    nnUNet_folder = os.path.join(data_path, "nnUNet_folder")
-    list_result_type = ["binary_map", "probability_map"]
-    for radius, case_name in dict_case.items():
-        ds_folder_name = f"Dataset{case_name}_AortaLandmarks"
-        for type_map in list_result_type:
-            if type_map == "probability_map":
-                save_probabilities = True
-            else:
-                save_probabilities = False
-            if generate_result:
-                process_nnunet(folder=nnUNet_folder, ds_folder_name=ds_folder_name,
-                               id_case=case_name, folder_image_path=None, folder_mask_path=None, dict_dataset={},
-                               predicting_mod=True, save_probabilities=save_probabilities)
-                add_info_logging(f"radius: {radius}, type predicting: {type_map}", "result_logger")
-            landmarks_analysis(data_path, ds_folder_name,
-                             find_center_mass=find_center_mass,
-                             find_monte_carlo=find_monte_carlo,
-                             probabilities_map=save_probabilities)
-            # data_path = Path(data_path)
-            # result_landmarks_folder = data_path / "nnUNet_folder" / "nnUNet_test" / ds_folder_name
-            # original_mask_folder = data_path / "nnUNet_folder" / "original_mask" / ds_folder_name
-            # json_path = data_path / "nnUNet_folder" / "json_info"
-
-
-def landmarks_analysis(data_path, dict_all_case,
-                       ds_folder_name,
-                       find_center_mass=False,
-                       find_monte_carlo=False,
-                       probabilities_map=False,
-                       type_set="six_landmarks",
-                       active_point_name=None,
-                       case_subset=None,
-                       group_label="",
-                       result_folder_name=None):
+def landmarks_analysis(data_path, dict_all_case, ds_folder_name, probabilities_map=False):
+    """Predictions of the 6 landmarks (centre of mass of the network probability maps) and their error against GT.
+    Writes to result/<ds_folder_name>_<date>/ a CSV of errors, a JSON of predictions, a table and plots by group;
+    returns {case_name: {"R_pred": [x, y, z], ...}} to be written to dict_all_case."""
 
     def process_file(file, original_mask_folder, probabilities_map):
         res_test = LandmarkCentersCalculator()
@@ -571,7 +391,7 @@ def landmarks_analysis(data_path, dict_all_case,
             if number_key == 'all':
                 continue
             if number_key in pred:
-                dist = np.linalg.norm(np.array(true[name_key.upper()][0]) - pred[number_key])  # Евклидово расстояние
+                dist = np.linalg.norm(np.array(true[name_key.upper()][0]) - pred[number_key])  # Euclidean distance
                 if dist > threshold:
                     dist = None
 
@@ -583,23 +403,16 @@ def landmarks_analysis(data_path, dict_all_case,
             })
         return results
 
-    # add_info_logging("start analysis", "work_logger")
     data_path = Path(data_path)
     result_landmarks_folder = data_path / "nnUNet_folder" / "nnUNet_test" / ds_folder_name
     original_mask_folder = data_path / "nnUNet_folder" / "original_mask" / ds_folder_name
-    json_path = data_path / "nnUNet_folder" / "json_info"
     date_str = datetime.now().strftime("%d_%m_%y")
-    _result_name = result_folder_name if result_folder_name is not None else ds_folder_name
-    result_folder_path = data_path / "result" / f"{_result_name}_{date_str}{group_label}"
+    result_folder_path = data_path / "result" / f"{ds_folder_name}_{date_str}"
     result_folder_path.mkdir(parents=True, exist_ok=True)
     results_csv_path = result_folder_path / f"landmark_errors_{ds_folder_name}.csv"
 
-    if type_set == "six_landmarks":
-        point_name = {"all": "All", 1:"r", 2:"l", 3:"n", 4:"rlc", 5:"rnc", 6:"lnc"}
-    elif type_set == "gh_landmark":
-        point_name = {1: "gh"}
-    if active_point_name is not None:
-        point_name = active_point_name
+    point_name = {"all": "All", 1: "r", 2: "l", 3: "n", 4: "rlc", 5: "rnc", 6: "lnc"}
+    num_points = sum(1 for k in point_name if k != "all")
     type_label = {
         "all": "All",
         "g": "Ger. path.",
@@ -607,211 +420,96 @@ def landmarks_analysis(data_path, dict_all_case,
         "n": "Slo. norm."
     }
 
-    results = []  # список словарей
+    results = []  # list of dicts
     predictions = {}  # {case_name: {"R_pred": [x,y,z], ...}}
 
     predictions_json_path = result_folder_path / f"landmark_predictions_{ds_folder_name}.json"
 
-    if find_center_mass:
-        if os.path.exists(results_csv_path) and os.path.exists(predictions_json_path):
-            # Загружаем данные из файлов
-            add_info_logging("Using cached metrics from CSV files", "work_logger")
-            results_df = pd.read_csv(results_csv_path)
-            with open(predictions_json_path, "r") as f:
-                predictions = json.load(f)
-        else:
-            ext = "*.npz" if probabilities_map else "*.nii.gz"
-            files = list(result_landmarks_folder.glob(ext))
+    if os.path.exists(results_csv_path) and os.path.exists(predictions_json_path):
+        # Load data from files
+        add_info_logging("Using cached metrics from CSV files", "work_logger")
+        results_df = pd.read_csv(results_csv_path)
+        with open(predictions_json_path, "r") as f:
+            predictions = json.load(f)
+    else:
+        ext = "*.npz" if probabilities_map else "*.nii.gz"
+        files = list(result_landmarks_folder.glob(ext))
 
-            for file in files:
-                if file.name.endswith(".npz"):
-                    file_name = file.name[:-4]
-                elif file.name.endswith(".nii.gz"):
-                    file_name = file.name[:-7]
-                else:
-                    continue
-                if case_subset is not None and file_name not in case_subset:
-                    continue
-
-                landmarks_pred = process_file(file, original_mask_folder, probabilities_map)
-                if len(landmarks_pred.keys()) < 5 and type_set == "six_landmarks":
-                    add_info_logging(f"img: {file.name}, not found landmark: {6 - len(landmarks_pred.keys())}",
-                                     "result_logger")
-                elif len(landmarks_pred.keys()) < 1 and type_set == "gh_landmark":
-                    add_info_logging(f"img: {file.name}, not found landmark", "result_logger")
-
-                results = _compute_errors(dict_all_case[file_name], landmarks_pred, results, file_name)
-
-                predictions[file_name] = {
-                    point_name[num_key].upper() + "_pred": landmarks_pred[num_key].tolist()
-                    for num_key in point_name
-                    if num_key != "all" and num_key in landmarks_pred
-                }
-
-            if not results:
-                return predictions
-            # Сохраняем подробный CSV
-            results_df = pd.DataFrame(results)
-            results_df.to_csv(results_csv_path, index=False)
-            with open(predictions_json_path, "w") as f:
-                json.dump(predictions, f, indent=2)
-            # add_info_logging("finish analysis", "work_logger")
-
-        mean_error = results_df["error"].mean(numeric_only=True)
-        std_error = results_df["error"].std(numeric_only=True)
-        mean_error_ger_pat = results_df[results_df['group'] == "g"]["error"].mean(numeric_only=True)
-        std_error_ger_pat = results_df[results_df['group'] == "g"]["error"].std(numeric_only=True)
-        mean_error_slo_pat = results_df[results_df['group'] == "p"]["error"].mean(numeric_only=True)
-        std_error_slo_pat = results_df[results_df['group'] == "p"]["error"].std(numeric_only=True)
-        mean_error_slo_norm = results_df[results_df['group'] == "n"]["error"].mean(numeric_only=True)
-        std_error_slo_norm = results_df[results_df['group'] == "n"]["error"].std(numeric_only=True)
-
-        if type_set == "six_landmarks":
-            num_points = sum(1 for k in point_name if k != "all")
-            num_img = int(len(results_df["error"]) / num_points)
-            not_found = (results_df["error"].isna().sum() / (num_img * num_points)) * 100
-            num_img_ger_pat = int(len(results_df[results_df['group'] == "g"]["error"]) / num_points)
-            not_found_ger_pat = (results_df[results_df['group'] == "g"]["error"].isna().sum() / (
-                    num_img_ger_pat * num_points)) * 100
-            num_img_slo_pat = int(len(results_df[results_df['group'] == "p"]["error"]) / num_points)
-            not_found_slo_pat = (results_df[results_df['group'] == "p"]["error"].isna().sum() / (
-                    num_img_slo_pat * num_points)) * 100
-            num_img_slo_norm = int(len(results_df[results_df['group'] == "n"]["error"]) / num_points)
-            not_found_slo_norm = (results_df[results_df['group'] == "n"]["error"].isna().sum() / (
-                    num_img_slo_norm * num_points)) * 100
-        elif type_set == "gh_landmark":
-            num_img = int(len(results_df["error"]))
-            not_found = (results_df["error"].isna().sum() / num_img) * 100
-            num_img_ger_pat = int(len(results_df[results_df['group'] == "g"]["error"]))
-            not_found_ger_pat = (results_df[results_df['group'] == "g"]["error"].isna().sum() / num_img_ger_pat) * 100
-            num_img_slo_pat = int(len(results_df[results_df['group'] == "p"]["error"]))
-            not_found_slo_pat = (results_df[results_df['group'] == "p"]["error"].isna().sum() / num_img_slo_pat) * 100
-            num_img_slo_norm = int(len(results_df[results_df['group'] == "n"]["error"]))
-            not_found_slo_norm = (results_df[results_df['group'] == "n"]["error"].isna().sum() / num_img_slo_norm) * 100
-
-        data_table = [
-            ["All", round(mean_error, 2), round(std_error, 2), round(not_found, 2), num_img],
-            ["German\npathology", round(mean_error_ger_pat, 2), round(std_error_ger_pat, 2),
-             round(not_found_ger_pat, 2), num_img_ger_pat],
-            ["Slovenian\npathology", round(mean_error_slo_pat, 2), round(std_error_slo_pat, 2),
-             round(not_found_slo_pat, 2), num_img_slo_pat],
-            ["Slovenian\nnormal", round(mean_error_slo_norm, 2), round(std_error_slo_norm, 2),
-             round(not_found_slo_norm, 2), num_img_slo_norm],
-        ]
-        columns = ["Type", "Mean Euclidean\nDistance, mm", "Standard\nDeviation, mm",
-                   "Not found, %", "Number of\nimages"]
-
-        results_table_path = result_folder_path / f"landmark_errors_{ds_folder_name}.png"
-        plot_table(data_table, columns, results_table_path)
-
-        if type_set == "six_landmarks":
-            if active_point_name is not None:
-                point_name_dict = {v: v.upper() for k, v in point_name.items() if k != "all"}
-                graph_folder = result_folder_path / "exp_landmarks_comparsion"
-            else:
-                point_name_dict = {"all": "All", "r": "R", "l": "L", "n": "N", "rlc": "RLC", "rnc": "RNC", "lnc": "LNC"}
-                graph_folder = result_folder_path / "six_landmarks_comparsion"
-                mean_r_error = results_df[results_df['point_id'] == "r"]["error"].mean(numeric_only=True)
-                mean_l_error = results_df[results_df['point_id'] == "l"]["error"].mean(numeric_only=True)
-                mean_n_error = results_df[results_df['point_id'] == "n"]["error"].mean(numeric_only=True)
-                mean_rlc_error = results_df[results_df['point_id'] == "rlc"]["error"].mean(numeric_only=True)
-                mean_rnc_error = results_df[results_df['point_id'] == "rnc"]["error"].mean(numeric_only=True)
-                mean_lnc_error = results_df[results_df['point_id'] == "lnc"]["error"].mean(numeric_only=True)
-            graph_folder.mkdir(parents=True, exist_ok=True)
-
-        elif type_set == "gh_landmark":
-            point_name_dict = {"gh": "Geometric Height"}
-            graph_folder = result_folder_path / "gh_landmark_comparsion"
-            graph_folder.mkdir(parents=True, exist_ok=True)
-
-        for key, type_name in type_label.items():
-            err_std = results_df["error"].std(numeric_only=True)
-            err_std_groupby = results_df.groupby("group")["error"].std(numeric_only=True)
-            if key == "all":
-                data_for_plot = results_df[["point_id", "error"]].dropna(how='any')
-                plot_group_comparison("point_id", "error", point_name_dict, data_for_plot,
-                                      str(graph_folder), type_name)
-            else:
-                data_for_plot = results_df[results_df['group'] == key][["point_id", "error"]].dropna(how='any')
-                plot_group_comparison("point_id","error", point_name_dict, data_for_plot,
-                                      str(graph_folder), type_name)
-
-        return predictions
-
-    if find_monte_carlo:
-        arr_mean_angles_ger_pat = np.array([]).reshape(0, 3)
-        arr_mean_dists_ger_pat = np.array([]).reshape(0, 3)
-        arr_mean_angles_slo_pat = np.array([]).reshape(0, 3)
-        arr_mean_dists_slo_pat = np.array([]).reshape(0, 3)
-        arr_mean_angles_slo_norm = np.array([]).reshape(0, 3)
-        arr_mean_dists_slo_norm = np.array([]).reshape(0, 3)
-        files = list(result_landmarks_folder.glob("*.npz"))
         for file in files:
-            if file.name[0] == "H":
-                simulation = LandmarkingMonteCarlo(json_file=str(json_path/file.name[:-4]) + ".json",
-                                                   nii_file=str(result_landmarks_folder/file.name[:-4]) + ".nii.gz" ,
-                                                   npy_file=str(file))
-                cur_angles, cur_dists =  simulation.run_simulation()
-                arr_mean_angles_ger_pat = np.vstack([arr_mean_angles_ger_pat, cur_angles])
-                arr_mean_dists_ger_pat = np.vstack([arr_mean_dists_ger_pat, cur_dists])
-            if file.name[0] == "p":
-                simulation = LandmarkingMonteCarlo(json_file=str(json_path / file.name[:-4]) + ".json",
-                                                   nii_file=str(result_landmarks_folder / file.name[:-4]) + ".nii.gz",
-                                                   npy_file=str(file))
-                cur_angles, cur_dists = simulation.run_simulation()
-                arr_mean_angles_slo_pat = np.vstack([arr_mean_angles_slo_pat, cur_angles])
-                arr_mean_dists_slo_pat = np.vstack([arr_mean_dists_slo_pat, cur_dists])
-            if file.name[0] == "n":
-                simulation = LandmarkingMonteCarlo(json_file=str(json_path / file.name[:-4]) + ".json",
-                                                   nii_file=str(result_landmarks_folder / file.name[:-4]) + ".nii.gz",
-                                                   npy_file=str(file))
-                cur_angles, cur_dists = simulation.run_simulation()
-                arr_mean_angles_slo_norm = np.vstack([arr_mean_angles_slo_norm, cur_angles])
-                arr_mean_dists_slo_norm = np.vstack([arr_mean_dists_slo_norm, cur_dists])
-        add_info_logging("German pathology")
-        add_info_logging(f"mean angles = '{np.mean(arr_mean_angles_ger_pat, axis=0)}'")
-        add_info_logging(f"mean distances = '{np.mean(arr_mean_dists_ger_pat, axis=0)}'")
-        add_info_logging("Slovenian pathology")
-        add_info_logging(f"mean angles = '{np.mean(arr_mean_angles_slo_pat, axis=0)}'")
-        add_info_logging(f"mean distances = '{np.mean(arr_mean_dists_slo_pat, axis=0)}'")
-        add_info_logging("Slovenian normal")
-        add_info_logging(f"mean angles = '{np.mean(arr_mean_angles_slo_norm, axis=0)}'")
-        add_info_logging(f"mean distances = '{np.mean(arr_mean_dists_slo_norm, axis=0)}'")
-        add_info_logging("Sum")
-        arr_mean_angles = np.vstack([arr_mean_angles_ger_pat, arr_mean_angles_slo_pat, arr_mean_angles_slo_norm])
-        arr_mean_dists = np.vstack([arr_mean_dists_ger_pat, arr_mean_dists_slo_pat, arr_mean_dists_slo_norm])
-        add_info_logging(f"mean angles = '{np.mean(arr_mean_angles, axis=0)}'")
-        add_info_logging(f"mean distances = '{np.mean(arr_mean_dists, axis=0)}'")
+            if file.name.endswith(".npz"):
+                file_name = file.name[:-4]
+            elif file.name.endswith(".nii.gz"):
+                file_name = file.name[:-7]
+            else:
+                continue
 
+            landmarks_pred = process_file(file, original_mask_folder, probabilities_map)
+            if len(landmarks_pred.keys()) < num_points:
+                add_info_logging(f"img: {file.name}, not found landmark: {num_points - len(landmarks_pred.keys())}",
+                                 "result_logger")
 
-def find_morphometric_parameters(data_path, ds_folder_name):
-    data_path = Path(data_path)
-    result_landmarks_folder = data_path / "nnUNet_folder" / "nnUNet_test" / ds_folder_name
-    original_mask_folder = data_path / "nnUNet_folder" / "original_mask" / ds_folder_name
-    result_folder_path = data_path / "result"
-    results_csv_path = result_folder_path / f"morphometric_parameters_{ds_folder_name}.csv"
-    files = list(result_landmarks_folder.glob("*.npz"))
-    summary_result = []
-    for file in files:
-        lcc = LandmarkCentersCalculator()
-        file_name = file.name[:-4] + ".nii.gz"
-        landmarks_centers_of_peak = lcc.extract_landmarks_peak_npz(original_mask_folder / file_name, file)
-        landmarks_centers_of_mass = lcc.extract_landmarks_com_npz(original_mask_folder / file_name, file)
-        landmarks_centers_of_peaks_topk = lcc.extract_landmarks_topk_peaks_npz(original_mask_folder / file_name,
-                                                                               file, top_k=10)
-        for metric, sets_landmarks in metric_to_landmarks.items():
-            result_cop = controller_metrics(metric, sets_landmarks, landmarks_centers_of_peak)
-            result_com = controller_metrics(metric, sets_landmarks, landmarks_centers_of_mass)
-            result_mc = controller_metrics(metric, sets_landmarks, landmarks_centers_of_peaks_topk, mc_option=True)
-            summary_result.append({
-                "file": file_name,
-                "metric": metric,
-                "peak": result_cop,
-                "center_of_mass": result_com,
-                "topk_peaks_avg": result_mc
-            })
+            results = _compute_errors(dict_all_case[file_name], landmarks_pred, results, file_name)
 
-    df = pd.DataFrame.from_records(summary_result)
-    result_folder_path.mkdir(parents=True, exist_ok=True)
-    df.to_csv(results_csv_path, index=False)
+            predictions[file_name] = {
+                point_name[num_key].upper() + "_pred": landmarks_pred[num_key].tolist()
+                for num_key in point_name
+                if num_key != "all" and num_key in landmarks_pred
+            }
 
+        if not results:
+            return predictions
+        # Save the detailed CSV
+        results_df = pd.DataFrame(results)
+        results_df.to_csv(results_csv_path, index=False)
+        with open(predictions_json_path, "w") as f:
+            json.dump(predictions, f, indent=2)
+
+    mean_error = results_df["error"].mean(numeric_only=True)
+    std_error = results_df["error"].std(numeric_only=True)
+    mean_error_ger_pat = results_df[results_df['group'] == "g"]["error"].mean(numeric_only=True)
+    std_error_ger_pat = results_df[results_df['group'] == "g"]["error"].std(numeric_only=True)
+    mean_error_slo_pat = results_df[results_df['group'] == "p"]["error"].mean(numeric_only=True)
+    std_error_slo_pat = results_df[results_df['group'] == "p"]["error"].std(numeric_only=True)
+    mean_error_slo_norm = results_df[results_df['group'] == "n"]["error"].mean(numeric_only=True)
+    std_error_slo_norm = results_df[results_df['group'] == "n"]["error"].std(numeric_only=True)
+
+    num_img = int(len(results_df["error"]) / num_points)
+    not_found = (results_df["error"].isna().sum() / (num_img * num_points)) * 100
+    num_img_ger_pat = int(len(results_df[results_df['group'] == "g"]["error"]) / num_points)
+    not_found_ger_pat = (results_df[results_df['group'] == "g"]["error"].isna().sum() / (
+            num_img_ger_pat * num_points)) * 100
+    num_img_slo_pat = int(len(results_df[results_df['group'] == "p"]["error"]) / num_points)
+    not_found_slo_pat = (results_df[results_df['group'] == "p"]["error"].isna().sum() / (
+            num_img_slo_pat * num_points)) * 100
+    num_img_slo_norm = int(len(results_df[results_df['group'] == "n"]["error"]) / num_points)
+    not_found_slo_norm = (results_df[results_df['group'] == "n"]["error"].isna().sum() / (
+            num_img_slo_norm * num_points)) * 100
+
+    data_table = [
+        ["All", round(mean_error, 2), round(std_error, 2), round(not_found, 2), num_img],
+        ["German\npathology", round(mean_error_ger_pat, 2), round(std_error_ger_pat, 2),
+         round(not_found_ger_pat, 2), num_img_ger_pat],
+        ["Slovenian\npathology", round(mean_error_slo_pat, 2), round(std_error_slo_pat, 2),
+         round(not_found_slo_pat, 2), num_img_slo_pat],
+        ["Slovenian\nnormal", round(mean_error_slo_norm, 2), round(std_error_slo_norm, 2),
+         round(not_found_slo_norm, 2), num_img_slo_norm],
+    ]
+    columns = ["Type", "Mean Euclidean\nDistance, mm", "Standard\nDeviation, mm",
+               "Not found, %", "Number of\nimages"]
+
+    results_table_path = result_folder_path / f"landmark_errors_{ds_folder_name}.png"
+    plot_table(data_table, columns, results_table_path)
+
+    point_name_dict = {"all": "All", "r": "R", "l": "L", "n": "N", "rlc": "RLC", "rnc": "RNC", "lnc": "LNC"}
+    graph_folder = result_folder_path / "six_landmarks_comparison"
+    graph_folder.mkdir(parents=True, exist_ok=True)
+
+    for key, type_name in type_label.items():
+        if key == "all":
+            data_for_plot = results_df[["point_id", "error"]].dropna(how='any')
+        else:
+            data_for_plot = results_df[results_df['group'] == key][["point_id", "error"]].dropna(how='any')
+        plot_group_comparison("point_id", "error", point_name_dict, data_for_plot,
+                              str(graph_folder), type_name)
+
+    return predictions

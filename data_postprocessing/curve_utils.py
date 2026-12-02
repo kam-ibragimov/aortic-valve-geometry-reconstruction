@@ -1,5 +1,24 @@
 import numpy as np
 import SimpleITK as sitk
+from scipy.interpolate import splprep, splev
+
+
+def _fit_spline(points, per, n_dense):
+    pts = np.asarray(points, dtype=float)
+    k = min(3, len(pts) - 1)
+    tck, _ = splprep(pts.T, s=0, k=k, per=per)
+    u = np.linspace(0, 1, n_dense)
+    return np.array(splev(u, tck)).T
+
+
+def fit_closed_spline(points, n_dense):
+    """Exact periodic spline through ordered contour points. The contour is closed explicitly:
+    markups do not repeat the first point, and splprep(per=1) would otherwise overwrite the
+    last point with it, dropping that point from the contour."""
+    pts = np.asarray(points, dtype=float)
+    if np.linalg.norm(pts[0] - pts[-1]) > 1e-6:
+        pts = np.vstack([pts, pts[:1]])
+    return _fit_spline(pts, per=1, n_dense=n_dense)
 
 
 def resample_curve(pts, n_points):

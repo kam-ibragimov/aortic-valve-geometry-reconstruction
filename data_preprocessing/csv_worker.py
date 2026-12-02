@@ -4,10 +4,10 @@ import pandas as pd
 
 def write_csv(df: pd.DataFrame, folder_path: str, file_name: str) -> None:
     """
-    Записывает список словарей в CSV-файл.
+    Writes a list of dicts to a CSV file.
     """
     if df.empty:
-        raise ValueError("DataFrame пуст. Нечего записывать.")
+        raise ValueError("DataFrame is empty. Nothing to write.")
 
     file_path = os.path.join(folder_path, file_name)
     df.to_csv(file_path, index=False)
@@ -15,7 +15,7 @@ def write_csv(df: pd.DataFrame, folder_path: str, file_name: str) -> None:
 
 def read_csv(folder_path: str, file_name: str) -> pd.DataFrame:
     """
-    Считывает CSV-файл в DataFrame.
+    Reads a CSV file into a DataFrame.
 
     """
     file_path = os.path.join(folder_path, file_name)

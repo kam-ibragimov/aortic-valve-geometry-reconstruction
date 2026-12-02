@@ -1,26 +1,9 @@
 import numpy as np
-from scipy.interpolate import splprep, splev
+
+from data_postprocessing.curve_utils import _fit_spline, fit_closed_spline
 
 CURVE_STEP_MM = 0.1
 N_SPLINE_EVAL = 3000  # spline evaluation density before resampling to CURVE_STEP_MM
-
-
-def _fit_spline(points, per, n_dense):
-    pts = np.asarray(points, dtype=float)
-    k = min(3, len(pts) - 1)
-    tck, _ = splprep(pts.T, s=0, k=k, per=per)
-    u = np.linspace(0, 1, n_dense)
-    return np.array(splev(u, tck)).T
-
-
-def fit_closed_spline(points, n_dense):
-    """Exact periodic spline through ordered contour points. The contour is closed explicitly:
-    markups do not repeat the first point, and splprep(per=1) would otherwise overwrite the
-    last point with it, dropping that point from the contour."""
-    pts = np.asarray(points, dtype=float)
-    if np.linalg.norm(pts[0] - pts[-1]) > 1e-6:
-        pts = np.vstack([pts, pts[:1]])
-    return _fit_spline(pts, per=1, n_dense=n_dense)
 
 
 def _resample_by_step(polyline, step):

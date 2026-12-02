@@ -1,10 +1,5 @@
 import os
 from subprocess import call, run
-import logging
-# import platform
-import torch
-
-from datetime import datetime
 
 from data_preprocessing.text_worker import add_info_logging
 
@@ -22,7 +17,7 @@ class nnUnet_trainer:
         command = [
             "nnUNetv2_plan_and_preprocess",
             '-d ' + str(task_id),
-            "--verify_dataset_integrity",  # Optional: Save softmax predictions
+            "--verify_dataset_integrity",  # check images and labels before planning
             "-np", "1",
         ]
 
@@ -34,25 +29,14 @@ class nnUnet_trainer:
         except Exception as e:
             add_info_logging(f"An error occurred during preprocessing: {e}", "work_logger")
 
-    def train(self, task_id, fold=0, network="3d_fullres"):
-
-        add_info_logging(f"{torch.device(type='cuda', index=2)}", "work_logger")
-        #env = os.environ.copy()
-        #env["CUDA_VISIBLE_DEVICES"] = ""  # пустая строка = нет GPU = CPU режим
-
-        # Define the task ID and fold
+    def train(self, task_id, fold=0, network="3d_fullres", device="cuda"):
         command = [
-            # "CUDA_VISIBLE_DEVICES=2",
             "nnUNetv2_train",
             str(task_id),
-            # trainer,
             network,
-            # f"Task{task_id}",
             str(fold),
             "--npz",  # Optional: Save softmax predictions
-            #"-device cpu"
-            "-device", "cuda"
-            # "-num_gpus", "2"
+            "-device", device
         ]
 
         # Execute the training
@@ -106,19 +90,3 @@ class nnUnet_trainer:
             add_info_logging("evaluation completed successfully", "work_logger")
         except Exception as e:
             add_info_logging(f"An error occurred during evaluation: {e}", "work_logger")
-
-        # nnUNetv2_evaluate_folder / nnUNet_tests / gt / / nnUNet_tests / predictions / -djfile
-        # Dataset300_Aorta / nnUNetTrainer_250epochs__nnUNetPlans__3d_fullres / dataset.json - pfile
-        # Dataset300_Aorta / nnUNetTrainer_250epochs__nnUNetPlans__3d_fullres / plans.json
-
-    def reassembling_model(self, nnUnet_path, case_path):
-        model_path = os.path.join(nnUnet_path, "nnUNet_results", case_path, "nnUNetTrainer__nnUNetPlans__3d_fullres",
-                                  "fold_all", "checkpoint_final.pth")
-        # Загружаем старый чекпоинт (весы + другие данные)
-        checkpoint = torch.load(model_path, weights_only=False)  # Включаем загрузку всех данных
-
-        # Извлекаем только state_dict (веса)
-        model_weights = checkpoint["state_dict"] if "state_dict" in checkpoint else checkpoint
-
-        # Пересохраняем только веса
-        torch.save(model_weights, model_path)

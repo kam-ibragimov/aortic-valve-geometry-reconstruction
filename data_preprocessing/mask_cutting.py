@@ -1,5 +1,5 @@
-"""Обрезка маски корня аорты плоскостями через надиры и комиссуры. Общая для построения
-GT-масок и для консолидации предсказанных масок."""
+"""Cutting of the aortic root mask by planes through the nadirs and commissures. Shared by the
+construction of the GT masks and the consolidation of the predicted masks."""
 import numpy as np
 import SimpleITK as sitk
 
@@ -7,8 +7,8 @@ MARGIN_MM = 2.0
 
 
 def _inward_plane(points, inner_point):
-    """Плоскость через три точки: точка на плоскости и единичная нормаль в сторону inner_point.
-    None, если точки лежат на одной прямой или inner_point лежит в самой плоскости."""
+    """Plane through three points: a point on the plane and the unit normal towards inner_point.
+    None if the points are collinear or inner_point lies in the plane itself."""
     p1, p2, p3 = (np.asarray(p, dtype=float) for p in points)
     normal = np.cross(p2 - p1, p3 - p1)
     length = np.linalg.norm(normal)
@@ -23,11 +23,11 @@ def _inward_plane(points, inner_point):
 
 def cut_mask_between_planes(mask_image, nadirs, commissures, margin_mm=MARGIN_MM):
     """
-    Оставляет в маске только воксели между плоскостью надиров и плоскостью комиссур, каждая из
-    которых сдвинута наружу на margin_mm. Сторона задаётся явно: внутренняя сторона плоскости
-    надиров смотрит на центр комиссур и наоборот.
-    Точки — в мировых координатах. Возвращает массив (z, y, x) или None, если плоскости
-    построить нельзя.
+    Keeps only the mask voxels between the nadir plane and the commissure plane, each of them
+    shifted outwards by margin_mm. The side is set explicitly: the inner side of the nadir plane
+    faces the centre of the commissures and vice versa.
+    Points are in world coordinates. Returns a (z, y, x) array, or None if the planes
+    cannot be built.
     """
     nadirs = np.asarray(nadirs, dtype=float)
     commissures = np.asarray(commissures, dtype=float)

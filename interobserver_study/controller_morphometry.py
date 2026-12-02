@@ -6,8 +6,8 @@ import pandas as pd
 from data_preprocessing.text_worker import add_info_logging
 
 from interobserver_study.boxplots import plot_morphometry_boxplots
-from interobserver_study.morphometry_metrics import (COMMISSURES, CUSPS, commissural_angle_keys,
-                                                     compute_case_metrics)
+from morphometry.landmark_curve_morphometry import (COMMISSURES, CUSPS, commissural_angle_keys,
+                                                    compute_case_metrics)
 from interobserver_study.sources import build_columns, gt_structures, load_sources
 from interobserver_study.summary_table import build_summary, plot_summary
 

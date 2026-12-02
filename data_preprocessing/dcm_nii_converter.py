@@ -6,7 +6,7 @@ from datetime import datetime
 
 
 def _calculate_age(birth_date_str, study_date_str):
-    """Вычисляет возраст пациента на момент исследования."""
+    """Patient age at the time of the study."""
     try:
         birth_date = datetime.strptime(birth_date_str, "%Y%m%d")
         study_date = datetime.strptime(study_date_str, "%Y%m%d")
@@ -18,8 +18,8 @@ def _calculate_age(birth_date_str, study_date_str):
 
 def _read_series_headers(dicom_folder):
     """
-    Один проход по заголовкам всех файлов папки (без пикселей).
-    Возвращает файлы серии, отсортированные вдоль нормали к срезу (как GDCM), и заголовок первого среза.
+    One pass over the headers of all files in the folder (without pixels).
+    Returns the series files sorted along the slice normal (as GDCM does) and the header of the first slice.
     """
     # Lazy import: not part of the core install (see requirements-full.txt)
     import pydicom
@@ -37,7 +37,7 @@ def _read_series_headers(dicom_folder):
     if not headers:
         return [], None
 
-    # Если в папке несколько серий - берём самую большую
+    # If the folder holds several series, take the largest one
     uids = [ds.get("SeriesInstanceUID", "") for _, ds in headers]
     main_uid = max(set(uids), key=uids.count)
     headers = [(f, ds) for f, ds in headers if ds.get("SeriesInstanceUID", "") == main_uid]
@@ -49,7 +49,7 @@ def _read_series_headers(dicom_folder):
 
 
 def _compute_slice_nonuniformity(headers):
-    z_positions = [float(ds.ImagePositionPatient[2]) for _, ds in headers]  # Z-координата
+    z_positions = [float(ds.ImagePositionPatient[2]) for _, ds in headers]  # Z coordinate
 
     if len(z_positions) < 2:
         return "Insufficient slices"
@@ -65,7 +65,7 @@ def _compute_slice_nonuniformity(headers):
 
 
 def _case_origin_and_type(case_name: str):
-    """Источник и тип кейса по первой букве имени: H - Homburg pathology, n - normal, p - pathology."""
+    """Source and type of a case by the first letter of its name: H - Homburg pathology, n - normal, p - pathology."""
     first_letter = case_name[:1]
     if first_letter == "H":
         return "Homburg", "pathological"
@@ -78,7 +78,7 @@ def _case_origin_and_type(case_name: str):
 
 def check_dcm_info(dicom_folder: str):
 
-    # Все заголовки читаются один раз: и для сортировки срезов, и для неравномерности по Z
+    # All headers are read once: both for sorting the slices and for the Z non-uniformity
     headers, ds = _read_series_headers(dicom_folder)
     dicom_series = [f for f, _ in headers]
 
@@ -88,7 +88,7 @@ def check_dcm_info(dicom_folder: str):
     if not dicom_series:
         return {"case_name": case_name, "error": "No DICOM files found."}
 
-    # Метаданные - из заголовка первого среза
+    # Metadata: from the header of the first slice
     birth_date = ds.get("PatientBirthDate", "")
     study_date = ds.get("StudyDate", ds.get("SeriesDate", ""))
     age = _calculate_age(birth_date, study_date)
@@ -98,10 +98,10 @@ def check_dcm_info(dicom_folder: str):
     tube_voltage = ds.get("KVP", "Unknown")  # (0018,0060)
     slice_thickness = ds.get("SliceThickness", "Unknown")
 
-    # Вычисляем неравномерность по оси Z
+    # Non-uniformity along Z
     z_nonuniformity = _compute_slice_nonuniformity(headers)
 
-    # Геометрию берём из заголовков первого и последнего среза (без загрузки пикселей всего объёма)
+    # Geometry from the headers of the first and last slices (without loading the pixels of the whole volume)
     first, last = sitk.ImageFileReader(), sitk.ImageFileReader()
     first.SetFileName(dicom_series[0])
     first.ReadImageInformation()
@@ -117,10 +117,10 @@ def check_dcm_info(dicom_folder: str):
     img_size = (first.GetSize()[0], first.GetSize()[1], n_slices)
     img_spacing = (first.GetSpacing()[0], first.GetSpacing()[1], float(z_spacing))
     img_origin = first.GetOrigin()
-    img_direction = tuple(d + 0.0 for d in first.GetDirection())  # + 0.0 убирает -0.0
+    img_direction = tuple(d + 0.0 for d in first.GetDirection())  # + 0.0 turns -0.0 into 0.0
     pixel_type = sitk.GetPixelIDValueAsString(first.GetPixelID())
 
-    # Колонки из запроса (порядок важен для таблицы), дальше - служебная геометрия
+    # Requested columns first (the order matters for the table), then the service geometry
     return {
         "case_name": case_name,
         "Origin": origin,
@@ -132,7 +132,7 @@ def check_dcm_info(dicom_folder: str):
         "NumberOfSlices": img_size[2],
         "PixelSize_mm": f"{img_spacing[0]:.2f} x {img_spacing[1]:.2f}",
         "SliceThickness": slice_thickness,
-        "SliceSpacing_mm": round(img_spacing[2], 3),  # реальный шаг между срезами (по ImagePositionPatient)
+        "SliceSpacing_mm": round(img_spacing[2], 3),  # actual step between slices (from ImagePositionPatient)
         "PatientAge": age,
         "PatientSex": sex,
         "ImageSize": img_size,
@@ -155,7 +155,7 @@ def convert_dcm_to_nii(dicom_folder: str, nii_path: str, zip: bool = False,
     reader.SetFileNames(dicom_series)
     image = reader.Execute()
 
-    # Приведение к стандартной ориентации и direction
+    # Bring to the standard orientation and direction
     identity_direction = (1.0, 0.0, 0.0,
                           0.0, 1.0, 0.0,
                           0.0, 0.0, 1.0)
@@ -178,7 +178,7 @@ def convert_dcm_to_nii(dicom_folder: str, nii_path: str, zip: bool = False,
         new_size,
         sitk.Transform(),
         sitk.sitkLinear,
-        image.GetOrigin(),  # origin не трогаем
+        image.GetOrigin(),  # origin is kept
         target_spacing,
         image.GetDirection(),
         0.0,
@@ -189,45 +189,23 @@ def convert_dcm_to_nii(dicom_folder: str, nii_path: str, zip: bool = False,
     sitk.WriteImage(resampled, out_path)
 
 
-def reader_dcm(dicom_folder: str):
-
-    # Reading a series of DICOM files
-    reader = sitk.ImageSeriesReader()
-
-    # Getting a list of DICOM files in the specified folder
-    dicom_series = reader.GetGDCMSeriesFileNames(dicom_folder)
-
-    # Installing files in the reader
-    reader.SetFileNames(dicom_series)
-
-    # Reading images
-    image = reader.Execute()
-
-    img_size = image.GetSize()
-    img_origin = image.GetOrigin()
-    img_spacing = image.GetSpacing()
-    img_direction = image.GetDirection()
-
-    return img_size, img_origin, img_spacing, img_direction
-
-
 def resample_nii(nii_original_path: str,
                  nii_resample_path: str,
                  target_spacing: list[float] = None,
                  target_size: list[int] = None,
                  orientation: str = None,
                  pixel_type=None):
-    """Ресемплит NIfTI-изображение к целевому spacing либо к целевому размеру
-    в вокселях (передаётся ровно один из двух), опционально приводя
-    ориентацию (LPS/identity direction) и тип пикселей."""
+    """Resamples a NIfTI image to a target spacing or to a target size
+    in voxels (exactly one of the two is given), optionally changing
+    the orientation (LPS/identity direction) and the pixel type."""
 
     if (target_spacing is None) == (target_size is None):
-        raise ValueError("Нужно передать ровно один из параметров: target_spacing или target_size.")
+        raise ValueError("Exactly one of target_spacing and target_size must be given.")
 
     # Loading the original image
     image = sitk.ReadImage(nii_original_path)
 
-    # Ориентация меняется, только если явно передан параметр orientation
+    # The orientation is changed only if orientation is given explicitly
     if orientation:
         identity_direction = (1.0, 0.0, 0.0,
                               0.0, 1.0, 0.0,
@@ -236,7 +214,7 @@ def resample_nii(nii_original_path: str,
             image = sitk.DICOMOrient(image, orientation)
             image.SetDirection(identity_direction)
 
-    # Тип пикселей меняется, только если явно передан параметр pixel_type
+    # The pixel type is changed only if pixel_type is given explicitly
     if pixel_type is not None:
         image = sitk.Cast(image, pixel_type)
 
@@ -244,7 +222,7 @@ def resample_nii(nii_original_path: str,
     original_size = image.GetSize()
 
     if target_size is not None:
-        # Вычисляем новый spacing (чтобы сохранить физический размер изображения)
+        # New spacing (keeps the physical size of the image)
         new_size = target_size
         new_spacing = [
             (original_spacing[i] * original_size[i]) / new_size[i]
@@ -252,8 +230,8 @@ def resample_nii(nii_original_path: str,
         ]
     else:
         new_spacing = target_spacing
-        # Вычисляем новый размер в вокселях (округление до ближайшего целого,
-        # а не усечение - иначе теряем часть физического объёма изображения)
+        # New size in voxels (rounded to the nearest integer,
+        # not truncated, otherwise part of the physical volume of the image is lost)
         new_size = [
             int(round(original_size[i] * (original_spacing[i] / new_spacing[i])))
             for i in range(3)
@@ -271,9 +249,3 @@ def resample_nii(nii_original_path: str,
 
     # Saving an image in NIfTI format
     sitk.WriteImage(resampled_image, nii_resample_path)
-
-
-if __name__ == "__main__":
-    convert_dcm_to_nii("C:/Users/Kamil/Aortic_valve/data/Homburg pathology DICOM/HOM_M19_H217_W96_YA_MJ",
-                       "C:/Users/Kamil/Aortic_valve/data/Homburg pathology nii")
-                    #"o_HOM_M19_H217_W96_YA.txt")

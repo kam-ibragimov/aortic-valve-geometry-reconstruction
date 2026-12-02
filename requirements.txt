@@ -12,6 +12,3 @@ scipy
 vtk==9.3.1
 scikit-image==0.21.0
 pyyaml
-# No MeshMetrics and no SimpleITKUtilities: the mask meshing vtk_analysis needs is
-# own code in data_postprocessing/mesh_utils.py (discrete marching cubes on plain
-# vtk + SimpleITK, see the header there for why this algorithm).

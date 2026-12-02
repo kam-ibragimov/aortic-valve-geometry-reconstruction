@@ -1,12 +1,15 @@
 import json
 import os
-import re
-import shutil
 from pathlib import Path
+
+import numpy as np
+
+from configurator.file_utils import clear_folder
+from data_preprocessing.slicer_txt_parser import get_case_number, parse_slicer_txt
 from data_preprocessing.text_worker import add_info_logging
-from models.landmarking_heart import landmarking_computeMeasurements_simplified
+from morphometry.landmark_morphometry import landmarking_computeMeasurements_simplified
 from morpho_gcn import MorphoGCN_Trainer, nnUnet_CandidatePointGenerator, CandidateRobustness
-from plots_data.plots import creat_box_plot, plot_robustness_noise
+from plots import create_box_plot, plot_robustness_noise
 
 # ---------------------------------------------------------------------------
 # Project-specific configuration
@@ -15,7 +18,7 @@ from plots_data.plots import creat_box_plot, plot_robustness_noise
 _LANDMARK_NAMES = ["R", "L", "N", "RLC", "RNC", "LNC"]
 
 _COHORT_COLORS = {
-    "German (HOM…)": "#1f77b4",
+    "German (g…)": "#1f77b4",
     "Slovenian norm (n…)": "#ff7f0e",
     "Slovenian pathology (p…)": "#2ca02c",
     "Other": "#7f7f7f",
@@ -24,7 +27,7 @@ _COHORT_COLORS = {
 _LENGTH_MEASUREMENTS = [
     'BR_perimeter', 'BR_max', 'BR_min', 'BR_diameter',
     'IC_R', 'IC_L', 'IC_N', 'IC_distance',
-    'RL_comm_height', 'RN_comm_height', 'LN_comm_height', 'mean_comm_heigh',
+    'RL_comm_height', 'RN_comm_height', 'LN_comm_height', 'mean_comm_height',
     'ST_perimeter', 'ST_max', 'ST_min', 'ST_diameter',
     'commissural_diameter', 'centroid_valve_height',
 ]
@@ -47,8 +50,8 @@ def _measurement_fn(landmarks):
 
 
 def _cohort_fn(case):
-    if case.startswith("HOM"):
-        return "German (HOM…)"
+    if case.startswith("g"):
+        return "German (g…)"
     if case.startswith("n"):
         return "Slovenian norm (n…)"
     if case.startswith("p"):
@@ -57,22 +60,41 @@ def _cohort_fn(case):
 
 
 class _AorticMorphoGCN_Trainer(MorphoGCN_Trainer):
-    """Project adapter: adds creat_box_plot calls after core comparison methods."""
+    """Project adapter: adds create_box_plot calls after core comparison methods."""
 
     def _save_comparison_results(self, df, result_folder):
         super()._save_comparison_results(df, result_folder)
-        creat_box_plot(result_folder, "gnn_vs_center_comparison.csv")
+        create_box_plot(result_folder, "gnn_vs_center_comparison.csv")
 
     def run_ablation_from_csv(self, gnn_results_csv, ablation_candidates_json_file, ablation_result_folder):
         super().run_ablation_from_csv(gnn_results_csv, ablation_candidates_json_file, ablation_result_folder)
-        creat_box_plot(ablation_result_folder, "gnn_vs_center_comparison.csv",
+        create_box_plot(ablation_result_folder, "gnn_vs_center_comparison.csv",
                        method3_col="abs_err_ablation", method3_label="nnUNet avg")
 
     def compare_interobserver(self, testing_folder, candidates_1set_json, candidates_2set_json, result_folder):
         super().compare_interobserver(testing_folder, candidates_1set_json, candidates_2set_json, result_folder)
-        creat_box_plot(result_folder, "interobserver_comparison.csv",
+        create_box_plot(result_folder, "interobserver_comparison.csv",
                        method1_col="abs_err_inter", method2_col="abs_err_intra",
                        method1_label="Inter-observer", method2_label="Intra-observer")
+
+
+
+def _write_reference_jsons(dict_all_case, case_names, output_folder):
+    """Project data -> morpho-gcn input. morpho-gcn reads a folder with one <case>.json per case
+    holding the reference landmarks by name; it knows nothing about this project. Here the 6
+    reference landmarks (_LANDMARK_NAMES, [x, y, z]) are taken from dict_all_case.json, where
+    GT is stored as [[x, y, z]]."""
+    output_folder = Path(output_folder)
+    output_folder.mkdir(parents=True, exist_ok=True)
+    for case_name in case_names:
+        case = dict_all_case.get(case_name)
+        if case is None or any(key not in case for key in _LANDMARK_NAMES):
+            add_info_logging(f"dict_all_case: no reference landmarks for {case_name}, skipping.",
+                             "work_logger")
+            continue
+        landmarks = {key: np.ravel(case[key]).astype(float).tolist() for key in _LANDMARK_NAMES}
+        with open(output_folder / f"{case_name}.json", "w") as f:
+            json.dump(landmarks, f, indent=4)
 
 
 def _make_trainer():
@@ -120,64 +142,37 @@ class GNNProject:
         trainer = _make_trainer()
         trainer.train_morpho_gcn2(self.gnn_folder, self.gnn_folder + '/data/training')
 
-    def landmark_GNN_test(self, mae_length_threshold=None, max_retries=5):
+    def landmark_GNN_test(self, mae_primary_threshold=None, max_retries=5):
         trainer = _make_trainer()
         trainer.compare_gnn_vs_center(self.gnn_folder, self.gnn_folder + '/data/testing',
                                       self.gnn_folder + '/landmark_candidates.json',
                                       self.gnn_folder + '/results/',
-                                      mae_length_threshold=mae_length_threshold,
+                                      mae_primary_threshold=mae_primary_threshold,
                                       max_retries=max_retries)
 
-    def configure_folder(self, json_info_folder):
-        def _clear_folder(folder):
-            if not folder.exists():
-                folder.mkdir(parents=True, exist_ok=True)
-                return
-            for item in folder.iterdir():
-                if item.is_file() or item.is_symlink():
-                    item.unlink()
-                elif item.is_dir():
-                    shutil.rmtree(item)
-
-        def _get_file_list(df, series_type, column, suffix, base_path):
-            base_path = Path(base_path)
-            return [
-                base_path / f"{name}{suffix}"
-                for name in df[df["type_series"] == series_type][column].dropna()
-            ]
-
-        def _copy_img(input_imgs_path, output_folder):
-            _clear_folder(output_folder)
-            df = self.train_test_lists
-            for img_path in input_imgs_path:
-                if img_path.name[0] == "H":
-                    case_name = df.loc[df["case_name"] == img_path.name[:-5], "used_case_name"].iloc[0]
-                    img_path = img_path.with_name(img_path.name.replace("_MJ.json", ".json"))
-                    shutil.copy(img_path, output_folder / f"{case_name}.json")
-                else:
-                    shutil.copy(img_path, output_folder / img_path.name)
-
-        list_train_cases = _get_file_list(self.train_test_lists, "train", "case_name", ".json", json_info_folder)
-        list_test_cases = _get_file_list(self.train_test_lists, "test", "case_name", ".json", json_info_folder)
-        _copy_img(list_train_cases, Path(self.gnn_folder) / "data" / "training")
-        _copy_img(list_test_cases, Path(self.gnn_folder) / "data" / "testing")
+    def configure_folder(self, dict_all_case):
+        df = self.train_test_lists
+        for series_type, subfolder in (("train", "training"), ("test", "testing")):
+            output_folder = Path(self.gnn_folder) / "data" / subfolder
+            clear_folder(output_folder)
+            case_names = df.loc[df["type_series"] == series_type, "used_case_name"].dropna()
+            _write_reference_jsons(dict_all_case, case_names, output_folder)
 
 
-def process_gnn(result_6_nnunet_folder, gnn_folder, train_test_lists, json_info_folder, create_ds=False,
+def process_gnn(result_6_nnunet_folder, gnn_folder, train_test_lists, dict_all_case, create_ds=False,
                 training_mod=False, testing_mod=False,
-                mae_length_threshold=None, max_retries=5, include_com=True):
+                mae_primary_threshold=None, max_retries=5, include_com=True):
 
     gnn_worker = GNNProject(result_6_nnunet_folder=result_6_nnunet_folder,
                             gnn_folder=gnn_folder,
                             train_test_lists=train_test_lists)
     if create_ds:
-        gnn_worker.configure_folder(json_info_folder=json_info_folder)
+        gnn_worker.configure_folder(dict_all_case=dict_all_case)
         gnn_worker.landmark_nnUnet_generateCandidates(include_com=include_com)
     if training_mod:
         gnn_worker.landmark_GNN_train()
     if testing_mod:
-        gnn_worker.landmark_GNN_test(mae_length_threshold=mae_length_threshold, max_retries=max_retries)
-    print('Hi')
+        gnn_worker.landmark_GNN_test(mae_primary_threshold=mae_primary_threshold, max_retries=max_retries)
 
 
 def process_gnn_robustness(gnn_folder, result_folder,
@@ -188,7 +183,7 @@ def process_gnn_robustness(gnn_folder, result_folder,
         candidates_json = os.path.join(gnn_folder, "landmark_candidates.json")
         testing_folder = os.path.join(gnn_folder, "data", "testing")
 
-        robustness = CandidateRobustness()
+        robustness = CandidateRobustness(units="mm")
         robustness.run_sweep(
             trainer=_make_trainer(),
             model_folder=gnn_folder,
@@ -204,7 +199,7 @@ def process_gnn_robustness(gnn_folder, result_folder,
     plot_robustness_noise(robustness_folder=result_folder)
 
 
-def process_gnn_post_analysis(gnn_folder, gnn_interobserver_folder, json_info_folder,
+def process_gnn_post_analysis(gnn_folder, gnn_interobserver_folder, dict_all_case,
                                interobserver_txt_folder,
                                result_6_nnunet_folder=None, train_test_lists=None, include_com=True,
                                ablation_mod=True, interobserver_mod=True, robustness_mod=True):
@@ -222,7 +217,7 @@ def process_gnn_post_analysis(gnn_folder, gnn_interobserver_folder, json_info_fo
         gnn_results_csv = os.path.join(gnn_folder, "results", "gnn_vs_center_comparison.csv")
         missing = [p for p in [candidates_simple, gnn_results_csv] if not os.path.isfile(p)]
         if missing:
-            print(f"[post_analysis:ablation] Skipping — missing files: {missing}")
+            add_info_logging(f"[post_analysis:ablation] Skipping — missing files: {missing}")
         else:
             trainer = _make_trainer()
             trainer.run_ablation_from_csv(
@@ -237,17 +232,17 @@ def process_gnn_post_analysis(gnn_folder, gnn_interobserver_folder, json_info_fo
         has_set1 = os.path.isdir(set1) and any(Path(set1).glob("*.txt"))
         has_set2 = os.path.isdir(set2) and any(Path(set2).glob("*.txt"))
         if not (has_set1 and has_set2):
-            print(f"[post_analysis:interobserver] Skipping — txt files not found at {interobserver_txt_folder}")
+            add_info_logging(f"[post_analysis:interobserver] Skipping — txt files not found at {interobserver_txt_folder}")
         else:
             process_gnn_interobserver(gnn_folder=gnn_interobserver_folder,
-                                       json_info_folder=json_info_folder,
+                                       dict_all_case=dict_all_case,
                                        interobserver_txt_folder=interobserver_txt_folder,
                                        create_ds=True, testing_mod=True)
 
     if robustness_mod:
         candidates_json = os.path.join(gnn_folder, "landmark_candidates.json")
         if not os.path.isfile(candidates_json):
-            print(f"[post_analysis:robustness] Skipping — landmark_candidates.json not found at {gnn_folder}")
+            add_info_logging(f"[post_analysis:robustness] Skipping — landmark_candidates.json not found at {gnn_folder}")
         else:
             process_gnn_robustness(gnn_folder=gnn_folder,
                                    result_folder=os.path.join(gnn_folder, "robustness_noise"))
@@ -260,66 +255,16 @@ class GNNInterobserverProject:
     def __init__(self, gnn_folder):
         self.gnn_folder = gnn_folder
 
-    def _parse_interobserver_txt(self, filepath):
-        result = {}
-        with open(filepath, 'r') as f:
-            lines = [line.rstrip() for line in f]
-
-        in_data = False
-        in_point = False
-
-        for line in lines:
-            stripped = line.strip()
-            if stripped == 'Data':
-                in_data = True
-                in_point = False
-                continue
-            if stripped == 'Legend':
-                in_data = False
-                in_point = False
-                continue
-            if stripped.startswith('='):
-                continue
-            if in_data and stripped == 'Point:':
-                in_point = True
-                continue
-            if in_data and in_point:
-                if not stripped:
-                    continue
-                if stripped.endswith(':') and len(stripped.split()) == 1:
-                    in_point = False
-                    continue
-                parts = stripped.split()
-                if parts and parts[0] in self.LANDMARK_KEYS and len(parts) >= 4:
-                    result[parts[0]] = [float(parts[1]), float(parts[2]), float(parts[3])]
-
-        return result
-
-    def _get_case_number(self, filename):
-        stem = Path(filename).stem
-        m = re.search(r'\d+$', stem)
-        return m.group() if m else None
-
-    def configure_folder(self, json_info_folder, interobserver_txt_folder):
+    def configure_folder(self, dict_all_case, interobserver_txt_folder):
         testing_folder = Path(self.gnn_folder) / "data" / "testing"
-        testing_folder.mkdir(parents=True, exist_ok=True)
 
-        set1_folder = Path(interobserver_txt_folder) / "1 set"
-        set2_folder = Path(interobserver_txt_folder) / "2 set"
+        def _case_numbers(set_folder):
+            return {get_case_number(f.name) for f in set_folder.iterdir()
+                    if f.suffix == '.txt' and get_case_number(f.name)}
 
-        numbers_set1 = {self._get_case_number(f) for f in set1_folder.iterdir()
-                        if f.suffix == '.txt' and self._get_case_number(f)}
-        numbers_set2 = {self._get_case_number(f) for f in set2_folder.iterdir()
-                        if f.suffix == '.txt' and self._get_case_number(f)}
-        case_numbers = numbers_set1 & numbers_set2
-
-        for num in case_numbers:
-            src = Path(json_info_folder) / f"n{num}.json"
-            dst = testing_folder / f"n{num}.json"
-            if src.is_file():
-                shutil.copy(src, dst)
-            else:
-                add_info_logging(f"json_info: n{num}.json not found, skipping.", "work_logger")
+        case_numbers = (_case_numbers(Path(interobserver_txt_folder) / "1 set")
+                        & _case_numbers(Path(interobserver_txt_folder) / "2 set"))
+        _write_reference_jsons(dict_all_case, sorted(f"n{num}" for num in case_numbers), testing_folder)
 
     def generate_interobserver_candidates(self, interobserver_txt_folder):
         set1_folder = Path(interobserver_txt_folder) / "1 set"
@@ -331,11 +276,11 @@ class GNNInterobserverProject:
             for txt_file in sorted(set_folder.iterdir()):
                 if txt_file.suffix != '.txt':
                     continue
-                num = self._get_case_number(txt_file)
+                num = get_case_number(txt_file.name)
                 if num is None:
                     continue
                 case_name = f"n{num}"
-                points = self._parse_interobserver_txt(txt_file)
+                points = parse_slicer_txt(txt_file)
 
                 if not points:
                     add_info_logging(f"{txt_file.name}: no landmark points parsed.", "work_logger")
@@ -366,12 +311,12 @@ class GNNInterobserverProject:
         trainer.compare_interobserver(testing_folder, candidates_1set, candidates_2set, result_folder)
 
 
-def process_gnn_interobserver(gnn_folder, json_info_folder, interobserver_txt_folder,
+def process_gnn_interobserver(gnn_folder, dict_all_case, interobserver_txt_folder,
                                create_ds=False, testing_mod=False):
 
     worker = GNNInterobserverProject(gnn_folder=gnn_folder)
     if create_ds:
-        worker.configure_folder(json_info_folder=json_info_folder,
+        worker.configure_folder(dict_all_case=dict_all_case,
                                 interobserver_txt_folder=interobserver_txt_folder)
         worker.generate_interobserver_candidates(interobserver_txt_folder=interobserver_txt_folder)
     if testing_mod:

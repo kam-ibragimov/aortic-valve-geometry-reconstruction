@@ -13,7 +13,8 @@ from interobserver_study.sources import DL_GROUPS
 
 ROOT_COLUMNS = {  # column: (metric, measure, higher is better)
     'AorticRoot_DSC': ('AorticRoot', 'DSC', True),
-    'AorticRoot_HD': ('AorticRoot', 'HD', False),
+    # HD comes from mask_analysis (medpy without voxelspacing), so it is in voxels, not mm
+    'AorticRoot_HD_voxels': ('AorticRoot', 'HD', False),
 }
 RANKED_GROUPS = {  # column: (metrics averaged per case, measure); lower is better
     'Landmarks_PPD': (['R', 'L', 'N', 'RLC', 'RNC', 'LNC'], 'PPD'),

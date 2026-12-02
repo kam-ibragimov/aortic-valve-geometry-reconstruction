@@ -76,14 +76,14 @@ def convert_stl_to_mask_nii(stl_file, reference_image_file):
 def _largest_component(mask):
     labeled, _ = label(mask)
     sizes = np.bincount(labeled.ravel())
-    sizes[0] = 0  # фон
+    sizes[0] = 0  # background
     return (labeled == sizes.argmax()).astype(np.uint8)
 
 
 def convert_and_cut_stl(stl_path, image_nii_path, mask_nii_path, nadirs, commissures, margin=MARGIN_MM):
-    """Маска из STL, обрезанная плоскостями надиров и комиссур (крупнейшая компонента). Если
-    обрезать нельзя, маска не сохраняется: необрезанная GT-маска испортила бы обучение.
-    Возвращает True, если маска сохранена."""
+    """Mask from an STL, cut by the planes of the nadirs and commissures (largest component). If it
+    cannot be cut, the mask is not saved: an uncut GT mask would spoil the training.
+    Returns True if the mask was saved."""
     mask_image = convert_stl_to_mask_nii(stl_path, image_nii_path)
     cut = cut_mask_between_planes(mask_image, nadirs, commissures, margin)
     if cut is None or not cut.any():

@@ -1,9 +1,12 @@
+# Morphometry from landmarks and curves (GH, CI, BR): brP, cI, gH, eFM, eH, bA, cH, cA.
+# Used by: step interobserver_morphometry (interobserver_study/controller_morphometry.py).
+# Metrics from the 6 landmarks only (a different set):
+# morphometry/landmark_morphometry.py.
 import math
 
 import numpy as np
 
-from data_postprocessing.curve_utils import resample_curve
-from interobserver_study.curve_metrics import _fit_spline, fit_closed_spline
+from data_postprocessing.curve_utils import resample_curve, _fit_spline, fit_closed_spline
 
 # name prefix -> nadir, GH curve, CI curve, the two commissures of the cusp
 CUSPS = {

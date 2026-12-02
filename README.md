@@ -1,5 +1,76 @@
-Install nnU-Net as described on their website.
+# code_aortic_valve
+
+Training and evaluation of nnU-Net networks for the aortic root on CT: segmentation of the root,
+6 landmarks (nadirs R, L, N and commissures RLC, RNC, LNC), geometric-height (GH) and
+cusp-insertion (CI) lines, the basal ring (BR) as a section of the root mask, comparison with two
+sets of expert markup and morphometry.
+
+Related projects:
+- `aortic-seg-infer`: inference on a single image with the trained networks (ONNX, self-contained archive);
+- `morpho-gcn`: GCN refinement of landmarks, used by `standalone_scripts/gnn_morphometry/`.
+
+## Data folder
+
+All input and output lives in one data folder outside the repository (its path is set in
+`local_paths.yaml`, see "Local paths"). Input to provide:
+
+```
+data/
+  dicom/                      CT series (.dcm), searched recursively
+  txt_points/                 reference markup exported from 3D Slicer, one .txt per case
+  stl_aorta_segment/          reference aortic root surfaces (.stl)
+  interobserver_txt_points/   markup of the same cases by two experts (for step 6)
+```
+
+Created by the pipeline: `image_nii/`, `image_nii_crop/`, `mask_aorta_segment/`,
+`mask_6_landmarks/`, `mask_gh_lines/`, `mask_ci_lines/`, `nnUNet_folder/` (nnU-Net raw,
+preprocessed, results and test predictions), `dict_all_case.json` (all markup and predicted
+points per case) and `result/` (tables, plots, logs in `result/log/`).
+
+## Running the pipeline
+
+```powershell
+.venv\Scripts\python main.py
+```
+
+`main.py` runs the steps in six sections:
+
+1. **Data**: DICOM metadata check, train/test split, DICOM → NIfTI with resampling, reading the
+   Slicer markup into `dict_all_case.json`, BR points projected onto the nadir plane.
+2. **Aortic root**: reference masks from STL, training of the root segmentation network.
+3. **Crop**: common crop size from the root masks, cropping of the images.
+4. **Structure networks**: reference masks and nnU-Net training for the 6 landmarks, GH lines and CI lines.
+5. **Prediction analysis**: metrics against the reference; predicted points (`*_pred`) are written
+   to `dict_all_case.json`; BR from the section of the predicted root mask.
+6. **Interobserver**: the network compared with the two expert markups (curves and morphometry).
+
+nnU-Net itself has to be installed as described on its website:
 https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/installation_instructions.md
+
+### controller.yaml
+
+Step switches and dataset settings. A step flag means **"already done"**: `true` skips the step,
+`false` (or a missing key) runs it, and `main.py` writes `true` back after the step succeeds.
+So a re-run continues from where the previous one stopped.
+
+**Before the first run on new data set all step flags to `false`** and delete `crop_img_size`
+(it is computed by step 3). The committed file has all steps marked as done.
+
+`number_*` / `name_*` give the nnU-Net dataset id and name of each network
+(e.g. `Dataset422_SixAortaLandmarks`).
+
+`nnunet_device` is the device for nnU-Net training and prediction: `cuda` (default), `cpu` or `mps`.
+
+## Standalone scripts
+
+Separate studies on top of the pipeline results, run by hand (data folder as optional first argument):
+
+- `standalone_scripts/gnn_morphometry/run_gnn.py`: GNN refinement of the 6 landmarks and morphometry (`morpho-gcn`);
+- `standalone_scripts/morphometry_montecarlo/morphometry_montecarlo.py`: landmarks from the
+  probability maps by Monte Carlo, centre of mass and peak, morphometry errors against the reference;
+- `standalone_scripts/slicer_project_generator/` (`run.bat`): GUI that builds 3D Slicer projects
+  with reference and predicted landmarks and curves for visual review;
+- `standalone_scripts/crop_coverage_stats.py`: how much of each image is cut off by the crop.
 
 ## Dependencies
 
@@ -25,3 +96,29 @@ After upgrading or adding a package in either project:
 ```
 
 Then commit `constraints.txt`.
+
+## Local paths
+
+Machine-specific paths are not stored in the code. They are read from
+`local_paths.yaml` in the repository root; the file is in `.gitignore`, each
+machine keeps its own copy. Create it from the template:
+
+```powershell
+copy local_paths.example.yaml local_paths.yaml
+```
+
+```yaml
+data_path:
+  Windows: C:/path/to/data/     # used when the code runs on Windows
+  Linux: /path/to/data/         # used when the code runs on Linux (e.g. a GPU server)
+```
+
+The entry for the current OS (`platform.system()`) is used, so the same file works
+on a local machine and on a server. Fill in only the OS you need.
+
+`main.py` always takes `data_path` from this file. Scripts in `standalone_scripts/`
+also accept the data folder as the first argument, which overrides the file:
+
+```powershell
+.venv\Scripts\python standalone_scripts\gnn_morphometry\run_gnn.py D:\other\data
+```
