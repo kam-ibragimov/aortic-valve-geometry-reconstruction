@@ -41,6 +41,15 @@ def _build_rows():
             + [('Angle, all (deg)', all_angles)] + expand(angle_groups))
 
 
+def _table_rows(rows):
+    """Rows of the results table: the boxplot rows plus, first, one row pooling every metric in
+    mm (lengths and heights). That row is not drawn on the boxplots."""
+    first_angle_row = next(i for i, (label, _) in enumerate(rows) if label.startswith('Angle'))
+    all_mm = [key for label, keys in rows[:first_angle_row] if label.endswith('all (mm)')
+              for key in keys]
+    return [('Lengths and heights, all (mm)', all_mm)] + rows
+
+
 def _belly_rows(source, case_name, segments, metrics):
     return [{'case': case_name, 'source': source, 'metric': key,
              'angle_deg': metrics[key],
@@ -83,8 +92,9 @@ def process_interobserver_morphometry(result_folder, dict_all_case, interobserve
                                       'abs_error': abs(value - gt_value)})
     per_case = pd.DataFrame(per_case_rows)
 
+    rows = _build_rows()
     columns, overlap = build_columns(sources, include_overlap_columns)
-    summary = build_summary(per_case, _build_rows(), columns, value_col='abs_error')
+    summary = build_summary(per_case, _table_rows(rows), columns, value_col='abs_error')
 
     per_case.to_csv(os.path.join(output_folder, 'morphometry_per_case.csv'), index=False)
     pd.DataFrame(belly_rows).to_csv(os.path.join(output_folder, 'belly_segments.csv'), index=False)
@@ -92,12 +102,9 @@ def process_interobserver_morphometry(result_folder, dict_all_case, interobserve
                    encoding='utf-8-sig')
 
     plot_summary(summary, os.path.join(output_folder, 'morphometry_summary.png'))
-    plot_morphometry_boxplots(
-        per_case, os.path.join(output_folder, 'boxplots_morphometry.png'),
-        length_groups=[('brP', ['brP']), ('gH', _per_cusp('gH')), ('cI', _per_cusp('cI')),
-                       ('eFM', _per_cusp('eFM')), ('eH', _per_cusp('eH')),
-                       ('cH', _per_commissure('cH'))],
-        angle_groups=[('bA', _per_cusp('bA')), ('cA', commissural_angle_keys())])
+    first_angle_row = next(i for i, (label, _) in enumerate(rows) if label.startswith('Angle'))
+    plot_morphometry_boxplots(per_case, os.path.join(output_folder, 'boxplots_morphometry.png'),
+                              mm_rows=rows[:first_angle_row], deg_rows=rows[first_angle_row:])
 
     add_info_logging(f'Interobserver morphometry completed: {len(sources["DL"])} DL cases, '
                      f'{len(overlap)} cases shared with observers ({", ".join(overlap)}).',

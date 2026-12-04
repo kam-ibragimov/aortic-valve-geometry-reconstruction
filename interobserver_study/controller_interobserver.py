@@ -27,6 +27,7 @@ CURVE_MEASURES = {
     'mpcd': ('MPCD', point_to_curve_distance),
     'symmetric': ('CCD', symmetric_curve_distance),
 }
+BOXPLOT_CURVE_MEASURE = 'symmetric'
 
 OBSERVER_SET_DIRS = {'Inter-observer': '1_set_interobserver',
                      'Intra-observer': '2_set_intraobserver'}
@@ -123,10 +124,10 @@ def process_interobserver_comparison(result_folder, dict_all_case, interobserver
     for source, set_dirname in OBSERVER_SET_DIRS.items():
         _save_observer_set_csv(per_case, base_folder, source, set_dirname)
 
-    plot_geometry_boxplots(per_case, os.path.join(base_folder, 'boxplots_geometry.png'),
-                           landmark_keys=LANDMARK_KEYS,
-                           curve_groups=[('GH', GH_KEYS), ('CI', CI_KEYS), ('BR', ['BR'])],
-                           dsc_key=DSC_KEY)
+    measure, _ = CURVE_MEASURES[BOXPLOT_CURVE_MEASURE]
+    plot_geometry_boxplots(per_case[per_case['measure'].isin(['DSC', 'PPD', measure])],
+                           os.path.join(base_folder, 'boxplots_geometry.png'),
+                           rows=_build_rows(measure))
     build_case_ranking(per_case).to_csv(os.path.join(base_folder, 'cases_quality_ranking.csv'),
                                         index=False)
 
