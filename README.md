@@ -1,4 +1,4 @@
-# code_aortic_valve
+# aortic-valve-geometry-reconstruction
 
 Training and evaluation of nnU-Net networks for the aortic root on CT: segmentation of the root,
 6 landmarks (nadirs R, L, N and commissures RLC, RNC, LNC), geometric-height (GH) and
