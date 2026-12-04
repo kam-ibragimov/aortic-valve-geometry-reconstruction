@@ -1,0 +1,8 @@
+# Developer .venv in one command, run from the project root:
+#   .venv\Scripts\python -m pip install -r requirements-dev.txt
+# Installs this project editable with the [full] extra (morpho-gcn comes from
+# GitHub through it), with the exact versions from constraints.txt.
+# ../morpho-gcn cannot be listed here as editable: [full] already names it by
+# its GitHub URL, and pip refuses two sources for one package in one run.
+-c constraints.txt
+-e .[full]
