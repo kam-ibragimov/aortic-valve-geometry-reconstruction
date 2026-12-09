@@ -170,7 +170,11 @@ class ProjectGenerator:
                  gh_lines_pred_mask_file=None,
                  ci_lines_pred_mask_file=None,
                  pred_aorta_mask_file=None,
+                 anchor_curves=True,
                  base_path="cases"):
+        # anchor_curves=False: ignore *_pred curves from dict_all_case and rebuild GH/CI curves
+        # from the network masks without pulling their ends to the landmarks (raw network output)
+        self.anchor_curves = anchor_curves
         self.case_name = case_name
         self.output_folder = output_folder
         self.original_img_folder = original_img_folder
@@ -191,7 +195,7 @@ class ProjectGenerator:
         for label, output_key in keys.items():
             # e.g. 'RGH_p' -> 'RGH_pred' in dict_all_case
             dict_key = output_key[:-2] + '_pred'
-            cached = self.case_data.get(dict_key)
+            cached = self.case_data.get(dict_key) if self.anchor_curves else None
             if cached is not None:
                 result[output_key] = np.array(cached)
             else:
@@ -218,7 +222,7 @@ class ProjectGenerator:
             if len(pts) < 2:
                 continue
             output_key = keys_to_compute[label]
-            if anchor_map and output_key in anchor_map:
+            if self.anchor_curves and anchor_map and output_key in anchor_map:
                 for anchor_case_key in anchor_map[output_key]:
                     anchor_pt = self.case_data.get(anchor_case_key)
                     if anchor_pt is not None:
@@ -312,20 +316,23 @@ class ProjectGenerator:
         self.gh_pred_data = self._curve_pred_data_generate(
             self.gh_lines_pred_mask_file,
             {1: 'RGH_p', 2: 'LGH_p', 3: 'NGH_p'},
-            n_samples=10, spline_smoothing=1.0,
+            n_samples=20, spline_smoothing=0.5,
             anchor_map={'RGH_p': ['R_pred'], 'LGH_p': ['L_pred'], 'NGH_p': ['N_pred']},
-            blend_fraction=0.15
+            blend_fraction=0.08
         )
+        # same parameters as steps analysis_result_gh_lines / analysis_result_ci_lines in main.py
         self.gh_pred_data.update(self._curve_pred_data_generate(
             self.ci_lines_pred_mask_file, {1: 'RCI_p', 2: 'LCI_p', 3: 'NCI_p'},
+            n_samples=20, spline_smoothing=0.1,
             anchor_map={'RCI_p': ['RLC_pred', 'RNC_pred'],
                         'LCI_p': ['RLC_pred', 'LNC_pred'],
                         'NCI_p': ['RNC_pred', 'LNC_pred']},
-            blend_fraction=0.08
+            blend_fraction=0.12
         ))
         self.gh_pred_data.update(self._br_pred_data_generate())
 
-        case_folder_path = os.path.join(self.output_folder, self.case_name)
+        case_folder_path = os.path.join(self.output_folder,
+                                        self.case_name if self.anchor_curves else self.case_name + "_raw")
 
         if not self.check_and_prepare_folder(case_folder_path):
             return None

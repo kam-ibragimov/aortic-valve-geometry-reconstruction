@@ -13,6 +13,11 @@ from slicer_project_generator.scripts.gui import CaseSelector
 from slicer_project_generator.scripts.generator import ProjectGenerator
 from data_preprocessing.text_worker import json_reader
 
+# True: GH/CI pred curves with ends pulled to the landmarks (as in dict_all_case after main.py).
+# False: raw network curves (centre line of the predicted mask, no anchoring); the project folder
+# gets the suffix _raw (cases_visualization/<case>_raw) so the anchored project of the case is kept.
+ANCHOR_CURVES = True
+
 def main(data_path):
     dict_all_case_path = os.path.join(data_path, "dict_all_case.json")
     output_folder = os.path.join(data_path, "result", "cases_visualization")
@@ -45,7 +50,8 @@ def main(data_path):
                                  case_data=dict_all_case[selected_case],
                                  gh_lines_pred_mask_file=gh_lines_pred_mask_file,
                                  ci_lines_pred_mask_file=_pred_file(ci_lines_pred_mask_folder),
-                                 pred_aorta_mask_file=_pred_file(pred_aorta_mask_folder))
+                                 pred_aorta_mask_file=_pred_file(pred_aorta_mask_folder),
+                                 anchor_curves=ANCHOR_CURVES)
     project_file = generator.generate()
 
     print(f"Project created: {project_file}")
