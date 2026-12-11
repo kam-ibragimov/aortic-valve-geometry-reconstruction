@@ -84,7 +84,7 @@ def plot_geometry_boxplots(per_case, path, rows):
     fig, (ax_dsc, ax_mm) = plt.subplots(1, 2, figsize=(7.5, 4.2),
                                         gridspec_kw={'width_ratios': [2, len(mm_rows)]})
     _draw_boxes(ax_dsc, per_case, 'value', [dsc_row], 'DSC')
-    _draw_boxes(ax_mm, per_case, 'value', mm_rows, 'mm', ymax=GEOMETRY_YMAX_MM)
+    _draw_boxes(ax_mm, per_case, 'value', mm_rows, 'PPD|CCD (mm)', ymax=GEOMETRY_YMAX_MM)
     fig.tight_layout()
     fig.savefig(path, dpi=300)
     plt.close(fig)
@@ -95,9 +95,9 @@ def plot_morphometry_boxplots(per_case, path, mm_rows, deg_rows):
     fig, (ax_mm, ax_deg) = plt.subplots(1, 2, figsize=(7.5, 4.2),
                                         gridspec_kw={'width_ratios': [len(mm_rows),
                                                                       len(deg_rows) + 2]})
-    _draw_boxes(ax_mm, per_case, 'abs_error', mm_rows, 'mm',
+    _draw_boxes(ax_mm, per_case, 'abs_error', mm_rows, 'MAE (mm)',
                 ymax=MORPHOMETRY_YMAX_MM)
-    _draw_boxes(ax_deg, per_case, 'abs_error', deg_rows, 'deg (°)',
+    _draw_boxes(ax_deg, per_case, 'abs_error', deg_rows, 'MAE (°)',
                 ymax=MORPHOMETRY_YMAX_DEG)
     ax_deg.set_yticks(range(0, MORPHOMETRY_YMAX_DEG + 1, 5))
     fig.tight_layout()
