@@ -1,6 +1,8 @@
 # Default ignored files
 .idea
 .venv
+.venv-windows/
+.venv-linux/
 venv/*
 __pycache__
 *.nrrd
